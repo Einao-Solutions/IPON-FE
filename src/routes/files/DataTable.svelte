@@ -19,8 +19,11 @@
 	import { addHiddenColumns, addPagination, addSelectedRows, addTableFilter } from 'svelte-headless-table/plugins';
 	import { page } from '$app/stores';
 	import ChevronDown from 'lucide-svelte/icons/chevron-down';
+	import ArrowRight from 'lucide-svelte/icons/arrow-right';
+	import SlidersHorizontal from 'lucide-svelte/icons/sliders-horizontal';
 	import { ChevronsUpDown } from 'lucide-svelte';
 	import DataTableCheckbox from './data-table-checkbox.svelte';
+	import TableSkeleton from './TableSkeleton.svelte';
 	import CreateTicket from '../home/components/CreateTicket.svelte';
 	import FilterFile from '../home/FilterFile.svelte';
 	import AppStatusTag from '$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte';
@@ -460,45 +463,40 @@
 {#if showFilterSheet}
   <svelte:component this={filterFiles} {...filterData} />
 {/if}
-<div>
-  <div class="flex items-center py-4">
-    <div
-      class="ml-auto {Object.keys($_selectedDataIds).length > 0
-        ? ''
-        : 'hidden'} text-muted-foreground flex-1 text-sm"
-    >
-      {Object.keys($_selectedDataIds).length} file(s) selected.
+<div class="reveal-fade overflow-hidden rounded-xl bg-background">
+  <div class="flex flex-wrap items-center gap-2 p-4">
+    <div class="mr-auto flex flex-wrap items-center gap-2">
+      <p class="text-sm text-muted-foreground">
+        {#if dataList && dataList.length > 0}
+          Showing
+          <span class="font-medium tabular-nums text-foreground"
+            >{dataList[0]["s/n"]}–{dataList[dataList.length - 1]["s/n"]}</span
+          >
+          of
+          <span class="font-medium tabular-nums text-foreground"
+            >{count.toLocaleString()}</span
+          >
+          {count === 1 ? "file" : "files"}
+        {:else}
+          No files
+        {/if}
+      </p>
+      {#if Object.keys($_selectedDataIds).length > 0}
+        <span
+          class="rounded-md bg-green-100 px-2 py-1 text-xs font-semibold text-green-800"
+        >
+          {Object.keys($_selectedDataIds).length} file(s) selected.
+        </span>
+      {/if}
     </div>
-    <div class="ml-auto mr-20">
-      <DropdownMenu.Root bind:open={showResultLengthList} let:ids>
-        <DropdownMenu.Trigger asChild let:builder>
-          <Button builders={[builder]} variant="outline">
-            Results per Page ({$selectedResultList})
-            <ChevronsUpDown class="ml-2 h-4 w-4 shrink-0 opacity-50" />
-          </Button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content class="w-fit p-1">
-          {#each resultLength as rl}
-            <DropdownMenu.Item
-              on:click={() => {
-                selectedResultList.set(rl);
-                loadPage(rl, 0);
-              }}
-            >
-              <span>{rl}</span>
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-    </div>
-    <div
-      class="ml-auto mr-10 {($selectedFilesForAction?.length ?? 0 >= 1)
-        ? ''
-        : 'hidden'}"
-    >
+    {#if ($selectedFilesForAction?.length ?? 0) > 0}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild let:builder>
-          <Button builders={[builder]}>
+          <Button
+            builders={[builder]}
+            size="sm"
+            class="bg-green-700 text-white hover:bg-green-800"
+          >
             Actions <ChevronDown class="ml-2 h-4 w-4" />
           </Button>
         </DropdownMenu.Trigger>
@@ -509,13 +507,14 @@
           <!--					<DropdownMenu.Item on:click={() => changeStatus()}>Change Status</DropdownMenu.Item>-->
         </DropdownMenu.Content>
       </DropdownMenu.Root>
-    </div>
-    <Button variant="outline" on:click={() => showFilter()}>
+    {/if}
+    <Button variant="secondary" size="sm" on:click={() => showFilter()}>
+      <SlidersHorizontal class="mr-2 h-4 w-4" />
       Advanced Search
     </Button>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild let:builder>
-        <Button variant="outline" class="ml-auto" builders={[builder]}>
+        <Button variant="secondary" size="sm" builders={[builder]}>
           Columns <ChevronDown class="ml-2 h-4 w-4" />
         </Button>
       </DropdownMenu.Trigger>
@@ -535,114 +534,156 @@
       </DropdownMenu.Content>
     </DropdownMenu.Root>
     {#if showRenew}
-      <Button class="mx-2 bg-green-600" on:click={() => batchRenew()}
-        >Renew all</Button
+      <Button
+        size="sm"
+        class="bg-green-700 text-white hover:bg-green-800"
+        on:click={() => batchRenew()}>Renew all</Button
       >
     {/if}
   </div>
   {#if isLoading}
-    <div class=" w-full h-full flex">
-      <Icon
-        class="mx-auto my-auto"
-        icon="line-md:loading-twotone-loop"
-        width="1.2rem"
-        height="1.2rem"
-      />
-    </div>
+    <TableSkeleton rows={dataList?.length || 10} />
   {:else}
-    <div class="rounded-md border">
-      <Table.Root {...$_tableAttrs}>
-        <Table.Header>
-          {#each $tableHeaderRows as headerRow}
-            <Subscribe rowAttrs={headerRow.attrs()}>
-              <Table.Row>
-                {#each headerRow.cells as cell (cell.id)}
-                  <Subscribe
-                    attrs={cell.attrs()}
-                    let:attrs
-                    props={cell.props()}
+    <Table.Root {...$_tableAttrs}>
+      <Table.Header class="[&_tr]:border-0">
+        {#each $tableHeaderRows as headerRow}
+          <Subscribe rowAttrs={headerRow.attrs()}>
+            <Table.Row class="border-0 bg-muted/50 hover:bg-muted/50">
+              {#each headerRow.cells as cell (cell.id)}
+                <Subscribe attrs={cell.attrs()} let:attrs props={cell.props()}>
+                  <Table.Head
+                    {...spreadAttrs(attrs)}
+                    class="h-11 whitespace-nowrap text-xs font-semibold uppercase tracking-wide"
                   >
-                    <Table.Head
-                      {...spreadAttrs(attrs)}
-                      class="[&:has([role=checkbox])]:pl-3"
-                    >
-                      {#if cell.id === "title"}
-                        <div class="w-[20px]">
-                          <Render of={cell.render()} />
-                        </div>
-                      {:else}
-                        <Render of={cell.render()} />
-                      {/if}
-                    </Table.Head>
-                  </Subscribe>
-                {/each}
-              </Table.Row>
-            </Subscribe>
-          {/each}
-        </Table.Header>
-        <Table.Body {...$_tableBodyAttrs}>
-          {#each $tablePageRows as row (row.id)}
-            <Subscribe rowAttrs={row.attrs()} let:rowAttrs>
-              <Table.Row
-                {...spreadAttrs(rowAttrs)}
-                data-state={$_selectedDataIds[row.id] && "selected"}
-              >
-                {#each row.cells as cell (cell.id)}
-                  <Subscribe attrs={cell.attrs()} let:attrs>
-                    <Table.Cell {...spreadAttrs(attrs)}>
-                      {#if cell.id === "fileStatus"}
-                        <AppStatusTag value={parseInt(cell.render())} />
-                      {:else if cell.id === "status"}
-                        {#if getAppStatus(row.id)}
-                          <div class="grid grid-cols-1">
-                            <div class="border rounded bg-gray-500 p-0.5">
-                              <AppStatusTag value={dataList?.[row.id]?.appType} />
-                            </div>
-                            <div
-                              class="border rounded-md p-0.5 w-fit"
-                              style="background-color:{getStatusColour(
-                                cell.render()
-                              )}"
-                            >
-                              <Render of={cell.render()} />
-                            </div>
+                    <Render of={cell.render()} />
+                  </Table.Head>
+                </Subscribe>
+              {/each}
+            </Table.Row>
+          </Subscribe>
+        {/each}
+      </Table.Header>
+      <Table.Body {...$_tableBodyAttrs}>
+        {#each $tablePageRows as row (row.id)}
+          <Subscribe rowAttrs={row.attrs()} let:rowAttrs>
+            <Table.Row
+              {...spreadAttrs(rowAttrs)}
+              data-state={$_selectedDataIds[row.id] && "selected"}
+            >
+              {#each row.cells as cell (cell.id)}
+                <Subscribe attrs={cell.attrs()} let:attrs>
+                  <Table.Cell {...spreadAttrs(attrs)} class="py-3">
+                    {#if cell.id === "fileStatus"}
+                      <AppStatusTag value={parseInt(cell.render())} />
+                    {:else if cell.id === "status"}
+                      {#if getAppStatus(row.id)}
+                        <div class="grid grid-cols-1">
+                          <div class="rounded bg-gray-500 p-0.5">
+                            <AppStatusTag value={dataList?.[row.id]?.appType} />
                           </div>
-                        {:else}
-                          <div>-</div>
-                          <!--										show nothing-->
-                        {/if}
-                      {:else if cell.id === "title"}
-                        <div class="text-ellipsis line-clamp-2 w-56">
-                          <a href={`/dataview?id=${dataList?.[row.id]?.id}`}>
+                          <div
+                            class="rounded-md p-0.5 w-fit"
+                            style="background-color:{getStatusColour(
+                              cell.render()
+                            )}"
+                          >
                             <Render of={cell.render()} />
-                          </a>
+                          </div>
                         </div>
-                      {:else if cell.id === "id"}
-                        <Button
-                          on:click={() => goto(`/dataview?id=${cell.render()}`)}
-                          >View</Button
-                        >
-                      {:else if cell.id === "fileId"}
-                        <a href={`/dataview?id=${dataList?.[row.id]?.id}`}
-                          >{cell.render()}</a
-                        >
-                      {:else if cell.id === "date"}
-                        <div class="w-24"><Render of={cell.render()} /></div>
                       {:else}
-                        <Render of={cell.render()} />
+                        <div>-</div>
+                        <!--										show nothing-->
                       {/if}
-                    </Table.Cell>
-                  </Subscribe>
-                {/each}
-              </Table.Row>
-            </Subscribe>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-    </div>
+                    {:else if cell.id === "title"}
+                      <div class="line-clamp-2 min-w-48 max-w-md text-ellipsis">
+                        <a
+                          class="font-medium text-foreground hover:text-green-800"
+                          href={`/dataview?id=${dataList?.[row.id]?.id}`}
+                        >
+                          <Render of={cell.render()} />
+                        </a>
+                      </div>
+                    {:else if cell.id === "id"}
+                      <div class="flex justify-end">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="gap-1 text-green-800 hover:bg-green-100 hover:text-green-900"
+                          on:click={() => goto(`/dataview?id=${cell.render()}`)}
+                        >
+                          View
+                          <ArrowRight class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    {:else if cell.id === "fileId"}
+                      <a
+                        class="whitespace-nowrap font-medium text-green-800 hover:text-green-900"
+                        href={`/dataview?id=${dataList?.[row.id]?.id}`}
+                        >{cell.render()}</a
+                      >
+                    {:else if cell.id === "date"}
+                      <div class="whitespace-nowrap text-muted-foreground">
+                        <Render of={cell.render()} />
+                      </div>
+                    {:else if cell.id === "s/n"}
+                      <span class="tabular-nums text-muted-foreground">
+                        <Render of={cell.render()} />
+                      </span>
+                    {:else if cell.id === "fileType"}
+                      <span
+                        class="rounded-md bg-muted px-1.5 py-1 text-xs font-semibold text-foreground"
+                      >
+                        <Render of={cell.render()} />
+                      </span>
+                    {:else}
+                      <Render of={cell.render()} />
+                    {/if}
+                  </Table.Cell>
+                </Subscribe>
+              {/each}
+            </Table.Row>
+          </Subscribe>
+        {:else}
+          <Table.Row class="hover:bg-transparent">
+            <Table.Cell
+              colspan={$tableHeaderRows[0]?.cells.length ?? 1}
+              class="py-16 text-center"
+            >
+              <p class="text-sm font-medium text-foreground">No files found</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Try a different search or adjust your filters.
+              </p>
+            </Table.Cell>
+          </Table.Row>
+        {/each}
+      </Table.Body>
+    </Table.Root>
   {/if}
-  <div class="flex items-center justify-end space-x-4 py-4">
+  <div
+    class="flex flex-col items-center gap-3 p-4 sm:flex-row sm:justify-between"
+  >
+    <DropdownMenu.Root bind:open={showResultLengthList} let:ids>
+      <DropdownMenu.Trigger asChild let:builder>
+        <Button builders={[builder]} variant="secondary" size="sm">
+          {$selectedResultList} per page
+          <ChevronsUpDown class="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content class="w-fit p-1">
+        {#each resultLength as rl}
+          <DropdownMenu.Item
+            on:click={() => {
+              selectedResultList.set(rl);
+              loadPage(rl, 0);
+            }}
+          >
+            <span>{rl}</span>
+          </DropdownMenu.Item>
+        {/each}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
     <Pagination.Root
+      class="mx-0 w-auto"
       {count}
       perPage={$selectedResultList}
       let:pages
@@ -651,6 +692,7 @@
       <Pagination.Content>
         <Pagination.Item>
           <Pagination.PrevButton
+            class="h-9"
             on:click={() => {
               $_pageIndex = $_pageIndex - 1;
               loadPage($selectedResultList, $selectedResultList * $_pageIndex);
@@ -668,6 +710,9 @@
               <Pagination.Link
                 {page}
                 isActive={$_pageIndex + 1 === page.value}
+                class="h-9 w-9 {$_pageIndex + 1 === page.value
+                  ? 'border-0 bg-green-100 font-semibold text-green-800 hover:bg-green-100 hover:text-green-800'
+                  : ''}"
                 on:click={() => {
                   $_pageIndex = page.value - 1;
                   loadPage(
@@ -684,6 +729,7 @@
         {/each}
         <Pagination.Item>
           <Pagination.NextButton
+            class="h-9"
             on:click={() => {
               $_pageIndex += 1;
               loadPage($selectedResultList, $selectedResultList * $_pageIndex);
