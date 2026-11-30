@@ -3,12 +3,13 @@
   import { goto } from "$app/navigation";
   import FileNumberSearch from "./components/FileNumberSearch.svelte";
   import ApplicationSearchResults from "./components/ApplicationSearchResults.svelte";
-  import { baseURL } from "$lib/helpers";
+  import { baseURL, UserRoles } from "$lib/helpers";
   import UserSearch from "./components/UserSearch.svelte";
   import UserSearchResults from "./components/UserSearchResults.svelte";
   import CreateNotification from "./components/CreateNotification.svelte";
+  import CreateFile from "./components/CreateFile.svelte";
   import { Toaster, toast } from "svelte-sonner";
-  import { loggedInToken } from "$lib/store";
+  import { loggedInToken, loggedInUser } from "$lib/store";
   import { authFetch } from "$lib/utils/authFetch";
 
   let showSearchDialog = false;
@@ -16,6 +17,7 @@
   let showUserResults = false;
   let showResultsDialog = false;
   let showCreateNotification = false;
+  let showCreateFile = false;
   let searchLoading = false;
   let userSearchLoading = false;
   let resetLoading = false;
@@ -194,6 +196,102 @@
     // Handle application selection - maybe navigate to edit page
     // goto(`/home/admin/app-payments/edit/${application.id}`);
   }
+
+  const actionCards = [
+    {
+      icon: "mdi:file-document-edit",
+      title: "Update File Info",
+      description: "Update file information",
+      action: () => goto("/home/admin/updatefileinfo"),
+    },
+    {
+      icon: "mdi:cash-sync",
+      title: "Update Payment ID",
+      description: "Update payment ID for application",
+      action: handleOpenSearch,
+    },
+    {
+      icon: "mdi:history",
+      title: "View File History",
+      description: "View all file update logs",
+      action: () => goto("/home/admin/fileupdatehistory"),
+    },
+    {
+      icon: "mdi:lock-reset",
+      title: "Reset Password",
+      description: "Reset account password",
+      action: searchUser,
+    },
+    {
+      icon: "mdi:bell-plus",
+      title: "Create Notification",
+      description: "Send a notification to users",
+      action: () => (showCreateNotification = true),
+    },
+    {
+      icon: "mdi:file-plus",
+      title: "Create File",
+      description: "Create a file",
+      action: () => (showCreateFile = true),
+      // The endpoint rejects everyone else, and Tech users can open this page too.
+      superAdminOnly: true,
+    },
+  ];
+
+  $: isSuperAdmin =
+    $loggedInUser?.userRoles?.includes(UserRoles.SuperAdmin) ?? false;
+  $: visibleCards = actionCards.filter(
+    (card) => !card.superAdminOnly || isSuperAdmin,
+  );
+
+  // Column counts must match the grid classes on the card container. The class
+  // names are written out in full so Tailwind can find them.
+  const cardGridLayouts = [
+    {
+      cols: 1,
+      tl: "max-sm:rounded-tl-xl",
+      tr: "max-sm:rounded-tr-xl",
+      bl: "max-sm:rounded-bl-xl",
+      br: "max-sm:rounded-br-xl",
+    },
+    {
+      cols: 2,
+      tl: "sm:max-lg:rounded-tl-xl",
+      tr: "sm:max-lg:rounded-tr-xl",
+      bl: "sm:max-lg:rounded-bl-xl",
+      br: "sm:max-lg:rounded-br-xl",
+    },
+    {
+      cols: 4,
+      tl: "lg:rounded-tl-xl",
+      tr: "lg:rounded-tr-xl",
+      bl: "lg:rounded-bl-xl",
+      br: "lg:rounded-br-xl",
+    },
+  ];
+
+  /** Rounds only the corners of a card that lie on the outer edge of the group. */
+  function outerCornerClasses(index: number, total: number): string {
+    return cardGridLayouts
+      .flatMap(({ cols, tl, tr, bl, br }) => {
+        const row = Math.floor(index / cols);
+        const lastRow = Math.ceil(total / cols) - 1;
+        const isFirstCol = index % cols === 0;
+        const isLastCol = index % cols === cols - 1;
+        const isLast = index === total - 1;
+        // A short last row leaves the row above it with an exposed corner.
+        const aboveShortLastRow =
+          isLastCol && row === lastRow - 1 && total % cols !== 0;
+        return [
+          index === 0 ? tl : "",
+          row === 0 && (isLastCol || isLast) ? tr : "",
+          isFirstCol && row === lastRow ? bl : "",
+          isLast || aboveShortLastRow ? br : "",
+        ];
+      })
+      .filter(Boolean)
+      .join(" ");
+  }
 </script>
 
 <svelte:head>
@@ -204,7 +302,7 @@
   <!-- Header -->
   <div class="flex items-center justify-between">
     <div>
-      <h1 class="text-2xl font-bold text-slate-900">Super Admin</h1>
+      <h1 class="text-2xl font-bold text-slate-900">Support Hub</h1>
       <p class="text-sm text-slate-500 mt-1">
         Administrative tools and account management
       </p>
@@ -219,51 +317,30 @@
     </button>
   </div>
 
-  <!-- Action cards -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-    {#each [
-      {
-        icon: "mdi:file-document-edit-outline",
-        title: "Update File Info",
-        description: "Update file information",
-        action: () => goto("/home/admin/updatefileinfo"),
-      },
-      {
-        icon: "mdi:cash-sync",
-        title: "Update Payment ID",
-        description: "Update payment ID for application",
-        action: handleOpenSearch,
-      },
-      {
-        icon: "mdi:history",
-        title: "View File History",
-        description: "View all file update logs",
-        action: () => goto("/home/admin/fileupdatehistory"),
-      },
-      {
-        icon: "mdi:lock-reset",
-        title: "Reset Password",
-        description: "Reset account password",
-        action: searchUser,
-      },
-      {
-        icon: "mdi:bell-plus-outline",
-        title: "Create Notification",
-        description: "Send a notification to users",
-        action: () => (showCreateNotification = true),
-      },
-    ] as item}
+  <!-- Action cards sit flush: each overlaps its neighbour by 1px so shared
+       borders stay a single line, and the container padding offsets that.
+       The shadow is a drop-shadow filter so it follows the outline of the
+       cards rather than the grid's bounding box, which includes empty cells. -->
+  <div
+    class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 pl-px pt-px drop-shadow"
+  >
+    {#each visibleCards as item, index}
       <button
         on:click={item.action}
-        class="group relative flex flex-col items-start gap-3 p-5 bg-white border border-slate-200 rounded-xl hover:border-green-400 hover:shadow-md transition-all duration-200 text-left"
+        class="group relative -ml-px -mt-px flex flex-col items-start gap-3 p-5 bg-white border border-slate-200 {outerCornerClasses(
+          index,
+          visibleCards.length,
+        )} hover:z-10 hover:border-green-400 hover:shadow-md transition-all duration-200 text-left"
       >
         <div
-          class="flex items-center justify-center w-11 h-11 rounded-lg bg-green-50 text-green-700 group-hover:bg-green-100 transition-colors"
+          class="flex items-center justify-center w-11 h-11 rounded-lg bg-green-50 text-green-800 group-hover:bg-green-100 transition-colors"
         >
           <Icon icon={item.icon} width="1.5rem" height="1.5rem" />
         </div>
         <div class="space-y-1">
-          <h3 class="text-sm font-semibold text-slate-900 uppercase tracking-wide">
+          <h3
+            class="text-sm font-semibold text-slate-900 uppercase tracking-wide"
+          >
             {item.title}
           </h3>
           <p class="text-xs text-slate-500">{item.description}</p>
@@ -313,3 +390,6 @@
 
 <!-- Create Notification Dialog -->
 <CreateNotification bind:open={showCreateNotification} />
+
+<!-- Create File Dialog -->
+<CreateFile bind:open={showCreateFile} />
