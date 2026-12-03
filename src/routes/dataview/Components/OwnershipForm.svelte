@@ -121,7 +121,7 @@
 			// Fetch old owner name
 			const name_search_ = await authFetch(
 				`${baseURL}/api/users/SearchNameId?nameId=${requiredData.oldId}`
-			);
+			);,
 			
 			let old_name = 'none';
 			if (name_search_.ok) {

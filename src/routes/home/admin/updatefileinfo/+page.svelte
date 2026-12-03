@@ -13,6 +13,7 @@
   import { loggedInUser, loggedInToken } from "$lib/store";
   import {
     mapDateToString,
+    mapDateToStringNoDate,
     mapTypeToString,
   } from "../../../../routes/home/components/dashboardutils";
   import { mapStatusToString } from "$lib/designutils";
@@ -22,6 +23,15 @@
   import DatePickerCustom from "../../../application/components/DatePickerCustom.svelte";
   import { FileType } from "lucide-svelte";
   import { authFetch } from "$lib/utils/authFetch";
+  import {
+    canEditTrademarkExpiry,
+    getExpiryStatus,
+    getExpiryTargetEntry,
+    getLatestExpiry,
+    hasTrademarkExpiry,
+    toDateInputValue,
+    validateExpiryDate,
+  } from "$lib/utils/trademarkExpiry";
   let fileId = "";
   let availabilitySearchReferenceNumber: string | null = null;
   let isLoading = false;
@@ -660,18 +670,40 @@
   let draft: any = {};
   let originalDraft: any = {};
 
+  $: canEditExpiry = canEditTrademarkExpiry($loggedInUser?.userRoles);
+  $: showExpiryColumn =
+    !availabilitySearchReferenceNumber && filing?.type === FileTypes.Trademark;
+  $: latestExpiry = showExpiryColumn
+    ? getLatestExpiry(filing?.applicationHistory)
+    : null;
+  $: latestExpiryStatus = latestExpiry ? getExpiryStatus(latestExpiry) : null;
+  $: expiryTarget = showExpiryColumn
+    ? getExpiryTargetEntry(filing?.type, filing?.applicationHistory)
+    : null;
+  let bannerEditMode = false;
+  $: rowEditingId = bannerEditMode ? null : editingId;
+
+  const startBannerExpiryEdit = () => {
+    if (!expiryTarget) return;
+    startEdit(expiryTarget);
+    bannerEditMode = true;
+  };
+
   const startEdit = (hist: any) => {
+    bannerEditMode = false;
     editingId = hist.id;
     draft = {
       ...hist,
       ...(availabilitySearchReferenceNumber && hist.applicationDate
         ? { applicationDate: String(hist.applicationDate).slice(0, 10) }
         : {}),
+      expiryDate: toDateInputValue(hist.expiryDate),
     };
     originalDraft = { ...hist };
   };
 
   const cancelEdit = () => {
+    bannerEditMode = false;
     editingId = null;
     draft = {};
     originalDraft = {};
@@ -722,6 +754,37 @@
         paymentId: draft.paymentId ?? null,
         certificatePaymentId: draft.certificatePaymentId ?? null,
       };
+      const expiryChanged =
+        showExpiryColumn &&
+        hasTrademarkExpiry(filing.type, draft) &&
+        draft.expiryDate !== toDateInputValue(originalDraft.expiryDate);
+      if (expiryChanged) {
+        if (!canEditExpiry) {
+          toast.error("Only Tech or Super Admin can change the expiry date", {
+            position: "top-right",
+          });
+          return;
+        }
+        const expiryError = validateExpiryDate(
+          draft.expiryDate,
+          draft.applicationDate
+        );
+        if (expiryError) {
+          toast.error(expiryError, { position: "top-right" });
+          return;
+        }
+        const previous = originalDraft.expiryDate
+          ? mapDateToStringNoDate(originalDraft.expiryDate)
+          : "not set";
+        if (
+          !confirm(
+            `Change the expiry date for file ${filing.fileId} from ${previous} to ${mapDateToStringNoDate(draft.expiryDate)}?`
+          )
+        ) {
+          return;
+        }
+        body.expiryDate = new Date(draft.expiryDate).toISOString();
+      }
     }
     try {
       const res = await authFetch(`${baseURL}/api/admin/ApplicationHistory`, {
@@ -763,7 +826,9 @@
         }
         const message =
           res.status === 401 || res.status === 403
-            ? "Super Admin access required"
+            ? isAvailabilitySearch
+              ? "Super Admin access required"
+              : "Tech or Super Admin access required"
             : res.status === 404 && isAvailabilitySearch
               ? "Availability Search record not found"
               : responseMessage ||
@@ -1534,6 +1599,66 @@
 
   {#if showForm && filing}
     <div in:fade class="space-y-8">
+      {#if showExpiryColumn}
+        <div
+          class="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm {latestExpiryStatus === 'expired'
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : latestExpiryStatus === 'expiring'
+              ? 'border-amber-200 bg-amber-50 text-amber-700'
+              : latestExpiryStatus === 'active'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-slate-50 text-slate-600'}"
+        >
+          <span class="font-semibold">Trademark expiry:</span>
+          {#if bannerEditMode && editingId === expiryTarget?.id}
+            <input
+              type="date"
+              class="border border-slate-300 rounded px-2 py-1 text-sm text-slate-800 bg-white"
+              bind:value={draft.expiryDate}
+            />
+            <button
+              class="bg-emerald-600 text-white px-3 py-1 rounded-md text-sm hover:bg-emerald-700"
+              on:click={saveEdit}
+            >
+              Save
+            </button>
+            <button
+              class="border border-slate-300 bg-white text-slate-700 px-3 py-1 rounded-md text-sm hover:bg-slate-50"
+              on:click={cancelEdit}
+            >
+              Cancel
+            </button>
+          {:else}
+            {#if latestExpiry}
+              <span>{mapDateToStringNoDate(latestExpiry.toISOString())}</span>
+              <span class="font-medium">
+                ({latestExpiryStatus === "expired"
+                  ? "Expired"
+                  : latestExpiryStatus === "expiring"
+                    ? "Expiring soon"
+                    : "Active"})
+              </span>
+            {:else}
+              <span>No expiry date recorded</span>
+            {/if}
+            {#if canEditExpiry}
+              {#if expiryTarget}
+                <button
+                  class="ml-auto inline-flex items-center gap-1 bg-white border border-slate-300 text-slate-700 px-3 py-1 rounded-md text-sm hover:bg-slate-50"
+                  on:click={startBannerExpiryEdit}
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536M4 20h4.586a1 1 0 00.707-.293l9.414-9.414a2 2 0 000-2.828l-3.586-3.586a2 2 0 00-2.828 0L4.707 13.293A1 1 0 004 14v4z"></path></svg>
+                  Edit expiry date
+                </button>
+              {:else}
+                <span class="text-xs text-slate-500">
+                  Add a New Application or License Renewal entry in Application History to set an expiry date.
+                </span>
+              {/if}
+            {/if}
+          {/if}
+        </div>
+      {/if}
       <!-- PATENT FILES (fileType = 0) -->
       {#if filing.type === FileTypes.Patent}
         <!-- Patent Information Section -->
@@ -2648,6 +2773,11 @@
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Certificate Payment ID</th
                 >
+                {#if showExpiryColumn}
+                  <th class="px-4 py-2 text-left text-sm font-semibold"
+                    >Expiry Date</th
+                  >
+                {/if}
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Actions</th
                 >
@@ -2660,7 +2790,7 @@
                   <td class="px-4 py-3 text-sm">{index + 1}</td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="date"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2672,7 +2802,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <select
                         class="border rounded px-2 py-1 text-sm w-full"
                         bind:value={draft.currentStatus}
@@ -2689,7 +2819,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="text"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2702,7 +2832,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="text"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2714,8 +2844,36 @@
                     {/if}
                   </td>
 
+                  {#if showExpiryColumn}
+                    <td class="px-4 py-3 text-sm">
+                      {#if hasTrademarkExpiry(filing.type, hist)}
+                        {#if rowEditingId === hist.id && canEditExpiry}
+                          <input
+                            type="date"
+                            class="border rounded px-2 py-1 text-sm w-full"
+                            bind:value={draft.expiryDate}
+                          />
+                        {:else if hist.expiryDate}
+                          <span
+                            class={getExpiryStatus(new Date(hist.expiryDate)) === "expired"
+                              ? "text-red-600 font-medium"
+                              : getExpiryStatus(new Date(hist.expiryDate)) === "expiring"
+                                ? "text-amber-600 font-medium"
+                                : ""}
+                          >
+                            {mapDateToStringNoDate(hist.expiryDate)}
+                          </span>
+                        {:else}
+                          -
+                        {/if}
+                      {:else}
+                        -
+                      {/if}
+                    </td>
+                  {/if}
+
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <div class="flex items-center gap-2">
                         <button
                           class="inline-flex items-center gap-2 bg-emerald-600 text-white px-3 py-1 rounded-md text-sm hover:bg-emerald-700 transition"
