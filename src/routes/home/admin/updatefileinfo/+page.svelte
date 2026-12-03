@@ -22,6 +22,14 @@
   import DatePickerCustom from "../../../application/components/DatePickerCustom.svelte";
   import { FileType } from "lucide-svelte";
   import { authFetch } from "$lib/utils/authFetch";
+  import {
+    canEditTrademarkExpiry,
+    getExpiryStatus,
+    getLatestExpiry,
+    hasTrademarkExpiry,
+    toDateInputValue,
+    validateExpiryDate,
+  } from "$lib/utils/trademarkExpiry";
   let fileId = "";
   let availabilitySearchReferenceNumber: string | null = null;
   let isLoading = false;
@@ -660,6 +668,14 @@
   let draft: any = {};
   let originalDraft: any = {};
 
+  $: canEditExpiry = canEditTrademarkExpiry($loggedInUser?.userRoles);
+  $: showExpiryColumn =
+    !availabilitySearchReferenceNumber && filing?.type === FileTypes.Trademark;
+  $: latestExpiry = showExpiryColumn
+    ? getLatestExpiry(filing?.applicationHistory)
+    : null;
+  $: latestExpiryStatus = latestExpiry ? getExpiryStatus(latestExpiry) : null;
+
   const startEdit = (hist: any) => {
     editingId = hist.id;
     draft = {
@@ -667,6 +683,7 @@
       ...(availabilitySearchReferenceNumber && hist.applicationDate
         ? { applicationDate: String(hist.applicationDate).slice(0, 10) }
         : {}),
+      expiryDate: toDateInputValue(hist.expiryDate),
     };
     originalDraft = { ...hist };
   };
@@ -722,6 +739,37 @@
         paymentId: draft.paymentId ?? null,
         certificatePaymentId: draft.certificatePaymentId ?? null,
       };
+      const expiryChanged =
+        showExpiryColumn &&
+        hasTrademarkExpiry(filing.type, draft) &&
+        draft.expiryDate !== toDateInputValue(originalDraft.expiryDate);
+      if (expiryChanged) {
+        if (!canEditExpiry) {
+          toast.error("Only Tech or Super Admin can change the expiry date", {
+            position: "top-right",
+          });
+          return;
+        }
+        const expiryError = validateExpiryDate(
+          draft.expiryDate,
+          draft.applicationDate
+        );
+        if (expiryError) {
+          toast.error(expiryError, { position: "top-right" });
+          return;
+        }
+        const previous = originalDraft.expiryDate
+          ? mapDateToString(originalDraft.expiryDate)
+          : "not set";
+        if (
+          !confirm(
+            `Change the expiry date for file ${filing.fileId} from ${previous} to ${mapDateToString(draft.expiryDate)}?`
+          )
+        ) {
+          return;
+        }
+        body.expiryDate = new Date(draft.expiryDate).toISOString();
+      }
     }
     try {
       const res = await authFetch(`${baseURL}/api/admin/ApplicationHistory`, {
@@ -763,7 +811,9 @@
         }
         const message =
           res.status === 401 || res.status === 403
-            ? "Super Admin access required"
+            ? isAvailabilitySearch
+              ? "Super Admin access required"
+              : "Tech or Super Admin access required"
             : res.status === 404 && isAvailabilitySearch
               ? "Availability Search record not found"
               : responseMessage ||
@@ -1534,6 +1584,36 @@
 
   {#if showForm && filing}
     <div in:fade class="space-y-8">
+      {#if showExpiryColumn}
+        <div
+          class="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm {latestExpiryStatus === 'expired'
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : latestExpiryStatus === 'expiring'
+              ? 'border-amber-200 bg-amber-50 text-amber-700'
+              : latestExpiryStatus === 'active'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-slate-50 text-slate-600'}"
+        >
+          <span class="font-semibold">Trademark expiry:</span>
+          {#if latestExpiry}
+            <span>{mapDateToString(latestExpiry.toISOString())}</span>
+            <span class="font-medium">
+              ({latestExpiryStatus === "expired"
+                ? "Expired"
+                : latestExpiryStatus === "expiring"
+                  ? "Expiring soon"
+                  : "Active"})
+            </span>
+          {:else}
+            <span>No expiry date recorded</span>
+          {/if}
+          {#if canEditExpiry}
+            <span class="text-xs text-slate-500">
+              To change it, edit a New Application or License Renewal row in Application History below.
+            </span>
+          {/if}
+        </div>
+      {/if}
       <!-- PATENT FILES (fileType = 0) -->
       {#if filing.type === FileTypes.Patent}
         <!-- Patent Information Section -->
@@ -2648,6 +2728,11 @@
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Certificate Payment ID</th
                 >
+                {#if showExpiryColumn}
+                  <th class="px-4 py-2 text-left text-sm font-semibold"
+                    >Expiry Date</th
+                  >
+                {/if}
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Actions</th
                 >
@@ -2713,6 +2798,34 @@
                       {hist.certificatePaymentId || "-"}
                     {/if}
                   </td>
+
+                  {#if showExpiryColumn}
+                    <td class="px-4 py-3 text-sm">
+                      {#if hasTrademarkExpiry(filing.type, hist)}
+                        {#if editingId === hist.id && canEditExpiry}
+                          <input
+                            type="date"
+                            class="border rounded px-2 py-1 text-sm w-full"
+                            bind:value={draft.expiryDate}
+                          />
+                        {:else if hist.expiryDate}
+                          <span
+                            class={getExpiryStatus(new Date(hist.expiryDate)) === "expired"
+                              ? "text-red-600 font-medium"
+                              : getExpiryStatus(new Date(hist.expiryDate)) === "expiring"
+                                ? "text-amber-600 font-medium"
+                                : ""}
+                          >
+                            {mapDateToString(hist.expiryDate)}
+                          </span>
+                        {:else}
+                          -
+                        {/if}
+                      {:else}
+                        -
+                      {/if}
+                    </td>
+                  {/if}
 
                   <td class="px-4 py-3 text-sm">
                     {#if editingId === hist.id}
