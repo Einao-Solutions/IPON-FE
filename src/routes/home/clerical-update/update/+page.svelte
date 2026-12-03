@@ -12,7 +12,6 @@
   import { get } from "svelte/store";
   import Icon from "@iconify/svelte";
   import { loggedInUser, loggedInToken } from "$lib/store";
-  import { Button } from "$lib/components/ui/button/index";
   import { text } from "d3";
   import { showTreatUpdateAppButton } from "../../../dataview/datahelpers";
   import { toast } from "svelte-sonner";
@@ -33,6 +32,9 @@
   let firstPriorityInfo: PriorityInfo = { number: "", country: "", date: "" };
   let priorityInfoList: PriorityInfo[] = [];
   let patentTypeValue: number | null = null;
+  let currentFirstPriorityInfo: PriorityInfo[] = [];
+  let currentPriorityInfo: PriorityInfo[] = [];
+  let currentDesignAttachments: string[] = [];
 
   interface FileInfo {
     fileTitle: string;
@@ -304,7 +306,12 @@
         designType: data.designType ?? null,
         designCreators: data.designCreators ?? [],
         designAttachments: data.existingDesignAttachments ?? [],
+        inventors: (data.inventors ?? []).map((inventor: InventorInfo) => ({
+          ...inventor,
+        })),
+        additionalDescription: data.additionalDescription ?? null,
       };
+      currentDesignAttachments = [...(fileInfo.designAttachments ?? [])];
       if (updateType === ClericalUpdateTypes.EditInventors && data.inventors) {
         inventors = data.inventors;
         openInventors = {};
@@ -312,6 +319,12 @@
       }
       if (updateType === ClericalUpdateTypes.PriorityInfo) {
         patentTypeValue = data.patentType ?? null;
+        currentFirstPriorityInfo = Array.isArray(data.firstPriorityInfo)
+          ? data.firstPriorityInfo.map((info: PriorityInfo) => ({ ...info }))
+          : [];
+        currentPriorityInfo = Array.isArray(data.priorityInfo)
+          ? data.priorityInfo.map((info: PriorityInfo) => ({ ...info }))
+          : [];
 
         if (
           isPCTorConventional() &&
@@ -952,6 +965,106 @@
       (_, i) => i !== index,
     );
   }
+
+  $: updateHeading =
+    formTitle.replace(/^Application for Clerical Update(?: of | – )?/, "") ||
+    "Clerical update";
+
+  interface RecordField {
+    key: keyof FileInfo;
+    label: string;
+    value: string | number | null | undefined;
+  }
+
+  function getRecordFields(info: FileInfo): RecordField[] {
+    const fields: RecordField[] = [
+      { key: "fileTitle", label: "Title", value: info.fileTitle },
+      { key: "applicantName", label: "Applicant name", value: info.applicantName },
+      { key: "applicantAddress", label: "Applicant address", value: info.applicantAddress },
+      { key: "applicantEmail", label: "Applicant email", value: info.applicantEmail },
+      { key: "applicantPhone", label: "Applicant phone", value: info.applicantPhone },
+      { key: "applicantNationality", label: "Applicant country", value: info.applicantNationality },
+      { key: "correspondenceName", label: "Correspondence name", value: info.correspondenceName },
+      { key: "correspondenceEmail", label: "Correspondence email", value: info.correspondenceEmail },
+      { key: "correspondencePhone", label: "Correspondence phone", value: info.correspondencePhone },
+      { key: "correspondenceAddress", label: "Correspondence address", value: info.correspondenceAddress },
+    ];
+
+    if (info.fileType === FileTypes.Trademark) {
+      fields.push(
+        { key: "trademarkType", label: "Trademark type", value: info.trademarkType === 0 ? "Local" : info.trademarkType === 1 ? "Foreign" : null },
+        { key: "fileClass", label: "Class", value: info.fileClass },
+        { key: "classDescription", label: "Class description", value: info.classDescription },
+        { key: "additionalDescription", label: "Specification of goods", value: info.additionalDescription },
+        { key: "disclaimer", label: "Disclaimer", value: info.disclaimer },
+      );
+    }
+    if (info.fileType === FileTypes.Design) {
+      fields.push(
+        { key: "noveltyStatement", label: "Statement of novelty", value: info.noveltyStatement },
+        { key: "designType", label: "Design type", value: getDesignTypeString(info.designType) },
+      );
+    }
+    return fields;
+  }
+
+  function getComparisonKeys(
+    type: ClericalUpdateTypes | null,
+    status: ApplicationStatuses | null,
+  ): (keyof FileInfo)[] {
+    const representationOrDisclaimerOnly =
+      status === ApplicationStatuses.AwaitingCertification ||
+      status === ApplicationStatuses.Publication;
+    switch (type) {
+      case ClericalUpdateTypes.ApplicantName:
+        return ["applicantName"];
+      case ClericalUpdateTypes.ApplicantAddress:
+        return ["applicantAddress", "applicantEmail", "applicantPhone"];
+      case ClericalUpdateTypes.CorrespondenceInformation:
+        return ["correspondenceName", "correspondenceEmail", "correspondencePhone", "correspondenceAddress"];
+      case ClericalUpdateTypes.TrademarkType:
+        return ["trademarkType", "applicantNationality"];
+      case ClericalUpdateTypes.FileTitle:
+        return representationOrDisclaimerOnly ? [] : ["fileTitle"];
+      case ClericalUpdateTypes.FileClass:
+        return representationOrDisclaimerOnly
+          ? ["disclaimer"]
+          : ["fileClass", "classDescription", "additionalDescription", "disclaimer"];
+      case ClericalUpdateTypes.DesignInformation:
+        return ["fileTitle", "noveltyStatement"];
+      case ClericalUpdateTypes.CreatorInformation:
+      case ClericalUpdateTypes.DesignAttachments:
+      case ClericalUpdateTypes.EditInventors:
+      case ClericalUpdateTypes.PriorityInfo:
+        return [];
+      default:
+        return ["fileTitle", "applicantName"];
+    }
+  }
+
+  $: recordFields = getRecordFields(fileInfo);
+  $: comparisonKeys = getComparisonKeys(updateType, fileInfo.fileStatus);
+  $: comparisonFields = comparisonKeys.flatMap(
+    (key) => recordFields.filter((field) => field.key === key),
+  );
+  $: otherFields = recordFields.filter(
+    (field) => !comparisonKeys.includes(field.key),
+  );
+  let currentPeople: InventorInfo[] = [];
+  $: currentPeople = showCreatorInfoSection
+    ? fileInfo.designCreators ?? []
+    : fileInfo.inventors ?? [];
+
+  function display(value: string | number | null | undefined): string {
+    const shown = value == null ? "" : String(value).trim();
+    return shown === "" ? "—" : shown;
+  }
+
+  // The form is long, so bring the error into view wherever the user is.
+  let errorBanner: HTMLElement | null = null;
+  $: if (error && errorBanner) {
+    errorBanner.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
 </script>
 
 <!-- Success Toast Modal -->
@@ -967,995 +1080,811 @@
     </div>
   </div>
 {/if}
-<div class="min-h-screen py-4 px-4">
-  <div class="w-full mx-auto">
-    <!-- Header -->
-    <div class="flex items-center">
-      <Button
-        variant="outline"
-        on:click={goBack}
-        class="flex items-center gap-2"
-      >
-        <Icon icon="lucide:arrow-left" width="1rem" height="1rem" />
-        Back
-      </Button>
-      <div class="flex-1 flex flex-col items-center justify-center">
-        <h1 class="text-xl font-bold">
-          {formTitle}
-          {formNumber}
-        </h1>
-        <p class="font-light">Fill in the new information</p>
+<div class="clerical-update min-h-screen rounded-lg p-4 sm:p-8">
+  <div class="mx-auto flex w-full max-w-screen-2xl flex-col">
+    <header class="cu-header">
+      <button type="button" on:click={goBack} class="back-link">
+        <Icon icon="mdi:arrow-left" class="h-4 w-4" />
+        <span>Back</span>
+      </button>
+      <div class="cu-heading">
+        <h1>{updateHeading}</h1>
+        <p>Review the current details, then enter the corrected information.</p>
       </div>
-    </div>
-
-    <!-- Form -->
-    <div class="px-6 py-6">
-      {#if error}
-        <div class="mb-6 bg-red-50 border-l-4 border-red-500 p-4 rounded">
-          <p class="text-sm text-red-700">{error}</p>
+      {#if fileInfo.fileId || formNumber}
+        <div class="heading-meta">
+          {#if fileInfo.fileId}
+            <span class="meta-chip">
+              <Icon icon="mdi:file-document-outline" class="h-3.5 w-3.5 shrink-0" />
+              {fileInfo.fileId}
+            </span>
+          {/if}
+          {#if formNumber}
+            <span class="meta-chip">{formNumber.replace(/[\[\]]/g, "")}</span>
+          {/if}
         </div>
       {/if}
+    </header>
 
-      <!-- Section 1: Current Trademark Information -->
-      <!-- svelte-ignore a11y-label-has-associated-control -->
+    {#if error}
+      <div class="notice page-notice" role="alert" bind:this={errorBanner}>
+        <Icon icon="mdi:alert-circle-outline" class="h-5 w-5 shrink-0" />
+        <p>{error}</p>
+      </div>
+    {/if}
 
-      <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-        <div class="bg-gray-300 px-4 py-2 font-medium text-black">
-          CURRENT INFORMATION
+    <div class="cu-layout">
+      <!-- Current record (reference) -->
+      <aside class="cu-reference" aria-labelledby="current-information-heading">
+        <section class="panel">
+          <div class="panel-head">
+            <span class="panel-icon">
+              <Icon icon="mdi:file-document-outline" class="h-5 w-5" />
+            </span>
+            <div class="panel-title">
+              <h2 id="current-information-heading">Current information</h2>
+              <p>Existing details for this update</p>
+            </div>
+            <span class="read-only-label">Read only</span>
+          </div>
+          {#if isLoading}
+            <div class="panel-loading" role="status">
+              <Icon icon="line-md:loading-loop" class="h-7 w-7" />
+              <span>Loading information…</span>
+            </div>
+          {:else}
+            {#if comparisonFields.length > 0}
+              <dl class="panel-body field-grid comparison-values">
+                {#each comparisonFields as field (field.key)}
+                  <div
+                    class="data-item"
+                    class:wide={!(showAddressSection && (field.key === "applicantEmail" || field.key === "applicantPhone"))}
+                  >
+                    <dt>{field.label}</dt>
+                    <dd class:multiline={["applicantAddress", "classDescription", "additionalDescription", "disclaimer"].includes(field.key)}>
+                      {display(field.value)}
+                    </dd>
+                  </div>
+                {/each}
+              </dl>
+            {/if}
+
+            {#if showTitleSection}
+              <dl class="panel-body comparison-values">
+                <div class="data-item">
+                  <dt>Current representation</dt>
+                  <dd>
+                    {#if fileInfo.representationUrl}
+                      <img
+                        src={fileInfo.representationUrl}
+                        alt="Current representation"
+                        class="representation"
+                      />
+                    {:else}
+                      —
+                    {/if}
+                  </dd>
+                </div>
+              </dl>
+            {/if}
+
+            {#if showCreatorInfoSection || updateType === ClericalUpdateTypes.EditInventors}
+              <ul class="panel-body ref-list">
+                {#each currentPeople as person, index}
+                  <li class="reference-person">
+                    <div class="reference-person-heading">
+                      <span class="entry-index">{index + 1}</span>
+                      <h3>{person.name || "Name not provided"}</h3>
+                    </div>
+                    <dl class="data-grid">
+                      <div class="data-item">
+                        <dt>Email</dt>
+                        <dd>{display(person.email)}</dd>
+                      </div>
+                      <div class="data-item">
+                        <dt>Phone</dt>
+                        <dd>{display(person.phone)}</dd>
+                      </div>
+                      <div class="data-item wide">
+                        <dt>Address</dt>
+                        <dd>{display(person.address)}</dd>
+                      </div>
+                      <div class="data-item">
+                        <dt>Country</dt>
+                        <dd>{display(person.country)}</dd>
+                      </div>
+                      {#if !showCreatorInfoSection}
+                        <div class="data-item">
+                          <dt>State</dt>
+                          <dd>{display(person.state)}</dd>
+                        </div>
+                        <div class="data-item">
+                          <dt>City</dt>
+                          <dd>{display(person.city)}</dd>
+                        </div>
+                      {/if}
+                    </dl>
+                  </li>
+                {:else}
+                  <li class="empty-text">No existing {showCreatorInfoSection ? "creators" : "inventors"} recorded.</li>
+                {/each}
+              </ul>
+            {/if}
+
+            {#if showDesignAttachmentsSection}
+              <div class="panel-body thumb-grid">
+                {#each currentDesignAttachments as attachment, index}
+                  <div class="thumb">
+                    <img src={attachment} alt={`Current design attachment ${index + 1}`} />
+                  </div>
+                {:else}
+                  <p class="empty-text">No current attachments.</p>
+                {/each}
+              </div>
+            {/if}
+
+            {#if updateType === ClericalUpdateTypes.PriorityInfo}
+              <div class="panel-body entry-stack">
+                {#if isPCTorConventional()}
+                  {#each currentFirstPriorityInfo as info}
+                    <div class="reference-person">
+                      <h3>First priority</h3>
+                      <dl class="data-grid">
+                        <div class="data-item wide"><dt>Priority number</dt><dd>{display(info.number)}</dd></div>
+                        <div class="data-item"><dt>Country</dt><dd>{display(info.country)}</dd></div>
+                        <div class="data-item"><dt>Date</dt><dd>{display(info.date)}</dd></div>
+                      </dl>
+                    </div>
+                  {/each}
+                {/if}
+                {#each currentPriorityInfo as info, index}
+                  <div class="reference-person">
+                    <h3>Priority {index + 1}</h3>
+                    <dl class="data-grid">
+                      <div class="data-item wide"><dt>Priority number</dt><dd>{display(info.number)}</dd></div>
+                      <div class="data-item"><dt>Country</dt><dd>{display(info.country)}</dd></div>
+                      <div class="data-item"><dt>Date</dt><dd>{display(info.date)}</dd></div>
+                    </dl>
+                  </div>
+                {/each}
+                {#if currentPriorityInfo.length === 0 && (!isPCTorConventional() || currentFirstPriorityInfo.length === 0)}
+                  <p class="empty-text">No priority information recorded.</p>
+                {/if}
+              </div>
+            {/if}
+          {/if}
+        </section>
+      </aside>
+
+      <!-- New information (form) -->
+      <section
+        class="cu-form"
+        class:has-priority={updateType === ClericalUpdateTypes.PriorityInfo}
+        aria-labelledby="new-information-heading"
+      >
+        <div class="panel-head comparison-form-heading">
+          <span class="panel-icon is-solid">
+            <Icon icon="mdi:pencil-outline" class="h-5 w-5" />
+          </span>
+          <div class="panel-title">
+            <h2 id="new-information-heading">New information</h2>
+            <p>Enter the corrected details</p>
+          </div>
         </div>
         {#if isLoading}
-          <div class="flex items-center justify-center p-12">
-            <div class="flex flex-col items-center gap-2">
-              <Icon
-                icon="line-md:loading-loop"
-                width="2rem"
-                height="2rem"
-                class="text-blue-600"
-              />
-              <span class="text-sm text-gray-500">Loading Information...</span>
-            </div>
-          </div>
-        {:else}
-          <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                File Number
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.fileId}</p>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Title
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.fileTitle}</p>
-            </div>
-            {#if isTrademark}
-              <div>
-                <label class="block text-sm font-medium text-gray-500 mb-1">
-                  Trademark Type
-                </label>
-                <p class="text-base text-gray-900">
-                  {fileInfo.trademarkType === 0
-                    ? "Local"
-                    : fileInfo.trademarkType === 1
-                      ? "Foreign"
-                      : "N/A"}
-                </p>
-              </div>
-            {/if}
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Applicant Name
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.applicantName}</p>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Applicant Email
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.applicantEmail}</p>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Applicant Phone
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.applicantPhone}</p>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Applicant Nationality
-              </label>
-              <p class="text-base text-gray-900">
-                {fileInfo.applicantNationality}
-              </p>
-            </div>
-
-            <div class="md:col-span-2">
-              <label class="block text-sm font-medium text-gray-500 mb-1">
-                Applicant Address
-              </label>
-              <p class="text-base text-gray-900">{fileInfo.applicantAddress}</p>
-            </div>
-
-            {#if isDesign}
-              <div class="md:col-span-2">
-                <label class="block text-sm font-medium text-gray-500 mb-1">
-                  Statement of Novelty
-                </label>
-                <p class="text-base text-gray-900">
-                  {fileInfo.noveltyStatement}
-                </p>
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium text-gray-500 mb-1">
-                  Design Type
-                </label>
-                <p class="text-base text-gray-900">
-                  {getDesignTypeString(fileInfo.designType)}
-                </p>
-              </div>
-            {/if}
-
-            {#if isTrademark}
-              <div>
-                <label class="block text-sm font-medium text-gray-500 mb-1">
-                  Class
-                </label>
-                <p class="text-base text-gray-900">{fileInfo.fileClass}</p>
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium text-gray-500 mb-1">
-                  Disclaimer
-                </label>
-                <p class="text-base text-gray-900">{fileInfo.disclaimer}</p>
-              </div>
-
-              <div class="md:col-span-2">
-                <label class="block text-sm font-medium text-gray-500 mb-2">
-                  Current Representation
-                </label>
-                <img
-                  src={fileInfo.representationUrl}
-                  alt="Current Representation"
-                  class="max-h-48 max-w-full rounded border border-gray-300 bg-white object-contain shadow-sm"
-                />
-              </div>
-            {/if}
+          <div class="panel panel-skeleton" aria-hidden="true">
+            <span class="animate-pulse"></span>
+            <span class="animate-pulse"></span>
+            <span class="animate-pulse"></span>
           </div>
         {/if}
-      </div>
-      <!-- Section 2: New Name Information (conditionally rendered) -->
-      {#if showNameSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-blue-100 px-4 py-2 font-medium text-blue-900">
-            NEW INFORMATION
-          </div>
-          <div class="p-4">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <!-- svelte-ignore a11y-label-has-associated-control -->
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Applicant Name: <span class="text-red-500">*</span>
+
+        <!-- Applicant name -->
+        {#if showNameSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              <div class="field wide">
+                <label class="field-label" for="new-applicant-name">
+                  New applicant name <span class="req">*</span>
                 </label>
                 <input
+                  id="new-applicant-name"
                   type="text"
                   bind:value={newData.applicantName}
                   placeholder="Enter new applicant name"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  class="control"
                   required
                 />
-                <p class="text-xs text-gray-500 mt-1">
-                  This will replace the current applicant name shown above.
+                <p class="field-hint">
+                  This will replace the current applicant name.
                 </p>
               </div>
             </div>
-          </div>
-        </div>
-      {/if}
-      {#if showTrademarkTypeSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-blue-100 px-4 py-2 font-medium text-blue-900">
-            NEW INFORMATION
-          </div>
-          <div class="p-4">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <!-- svelte-ignore a11y-label-has-associated-control -->
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Trademark Type: <span class="text-red-500">*</span>
+          </section>
+        {/if}
+
+        <!-- Trademark type -->
+        {#if showTrademarkTypeSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              <div class="field">
+                <label class="field-label" for="new-trademark-type">
+                  New trademark type <span class="req">*</span>
                 </label>
                 <select
+                  id="new-trademark-type"
                   bind:value={newData.trademarkType}
                   on:change={() => {
                     if (newData.trademarkType === 0) {
                       newData.applicantNationality = "Nigeria";
                     }
                   }}
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  class="control"
                   required
                 >
-                  <option value={null} disabled selected
-                    >Select trademark type</option
-                  >
+                  <option value={null} disabled>Select trademark type</option>
                   <option value={0}>Local</option>
                   <option value={1}>Foreign</option>
                 </select>
-                <p class="text-xs text-gray-500 mt-1">
-                  This will replace the current trademark type shown above.
+                <p class="field-hint">
+                  This will replace the current trademark type.
                 </p>
               </div>
-              <!-- Nationality -->
-              <div class="w-1/2">
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Applicant Country:
+              <div class="field">
+                <label class="field-label" for="new-applicant-country">
+                  New applicant country
                 </label>
                 <select
+                  id="new-applicant-country"
                   bind:value={newData.applicantNationality}
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-gray-900 focus:border-gray-900 {newData.trademarkType ===
-                  0
-                    ? 'bg-gray-100 cursor-not-allowed'
-                    : ''}"
+                  class="control"
                   required
                   disabled={newData.trademarkType === 0}
                 >
-                  <option value="" disabled selected>Select nationality</option>
+                  <option value={null} disabled>Select nationality</option>
                   {#each Object.entries(countriesMap) as [code, name]}
                     <option value={name}>{name}</option>
                   {/each}
                 </select>
-                <p class="text-xs text-gray-500 mt-1">
+                <p class="field-hint">
                   {#if newData.trademarkType === 0}
                     Local trademarks are automatically set to Nigeria.
                   {:else}
-                    Optional: Select new country for the applicant.
+                    Optional: select a new country for the applicant.
                   {/if}
                 </p>
               </div>
             </div>
-          </div>
-        </div>
-      {/if}
-      <!-- Correspondence Information Section -->
-      {#if showCorrespondenceSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-gray-300 px-4 py-2 font-medium text-black">
-            CORRESPONDENCE INFORMATION
-          </div>
-          <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label
-                class="block text-sm font-medium text-gray-500 mb-1"
-                for=""
-              >
-                Correspondence Name
-              </label>
-              <p class="text-base text-gray-900">
-                {fileInfo.correspondenceName}
-              </p>
-            </div>
+          </section>
+        {/if}
 
-            <div>
-              <label
-                class="block text-sm font-medium text-gray-500 mb-1"
-                for=""
-              >
-                Correspondence Email
-              </label>
-              <p class="text-base text-gray-900">
-                {fileInfo.correspondenceEmail}
-              </p>
-            </div>
-
-            <div>
-              <label
-                class="block text-sm font-medium text-gray-500 mb-1"
-                for=""
-              >
-                Correspondence Phone
-              </label>
-              <p class="text-base text-gray-900">
-                {fileInfo.correspondencePhone}
-              </p>
-            </div>
-
-            <div>
-              <label
-                class="block text-sm font-medium text-gray-500 mb-1"
-                for=""
-              >
-                Correspondence Address
-              </label>
-              <p class="text-base text-gray-900">
-                {fileInfo.correspondenceAddress}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-300 px-4 py-2 font-medium text-black">
-            NEW CORRESPONDENCE INFORMATION
-          </div>
-
-          <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Correspondence Name:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.correspondenceName}
-                placeholder={fileInfo.correspondenceName}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-            <div>
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Correspondence Email:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.correspondenceEmail}
-                placeholder={fileInfo.correspondenceEmail}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-            <div>
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Correspondence Phone:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.correspondencePhone}
-                placeholder={fileInfo.correspondencePhone}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-            <div>
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Correspondence Address:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.correspondenceAddress}
-                placeholder={fileInfo.correspondenceAddress}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-          </div>
-        </div>
-        <!-- Power of Attorney Upload -->
-        <div>
-          <!-- svelte-ignore a11y-label-has-associated-control -->
-          <label class="block text-sm font-medium text-gray-700 mb-1">
-            Upload New Power of Attorney (PDF):
-          </label>
-          <input
-            type="file"
-            accept=".pdf"
-            on:change={(e) => handleFileChange(e, "PowerOfAttorney")}
-            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-            required
-          />
-
-          <p class="text-xs text-gray-500 mt-1">
-            Please upload a PDF of the Power of Attorney (max 10MB).
-          </p>
-          {#if newData.PowerOfAttorney}
-            <div class="mt-2 flex items-center gap-2 text-green-800">
-              <Icon icon="lucide:check-circle" width="1rem" height="1rem" />
-              <span class="text-sm"
-                >File uploaded: {newData.PowerOfAttorney.name}</span
-              >
-            </div>
-          {/if}
-        </div>
-        <!-- Other Attachment Upload -->
-        <div class="mt-4">
-          <!-- svelte-ignore a11y-label-has-associated-control -->
-          <label class="block text-sm font-medium text-gray-700 mb-1">
-            Upload Other Attachment (PDF):
-          </label>
-          <input
-            type="file"
-            accept=".pdf"
-            on:change={(e) => handleFileChange(e, "OtherAttachment")}
-            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-          />
-
-          <p class="text-xs text-gray-500 mt-1">
-            Optional: Upload any other relevant document (max 10MB).
-          </p>
-
-          {#if newData.OtherAttachment}
-            <div class="mt-2 flex items-center gap-2 text-green-800">
-              <Icon icon="lucide:check-circle" width="1rem" height="1rem" />
-              <span class="text-sm"
-                >File uploaded: {newData.OtherAttachment.name}</span
-              >
-            </div>
-          {/if}
-        </div>
-      {/if}
-      <!-- New Applicant Information (conditionally rendered) -->
-      {#if showDesignAttachmentsSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-100 px-4 py-2 font-medium text-green-900">
-            UPDATE DESIGN ATTACHMENTS
-          </div>
-
-          <!-- Existing attachments (removable) -->
-          <div class="p-4">
-            <label class="block text-sm font-medium text-gray-500 mb-2">
-              Current Attachments
-            </label>
-            {#if fileInfo.designAttachments && fileInfo.designAttachments.length > 0}
-              <div class="flex flex-wrap gap-3">
-                {#each fileInfo.designAttachments as attachment, index}
-                  <div class="relative">
-                    <img
-                      src={String(attachment)}
-                      alt="Design Attachment"
-                      class="max-h-32 max-w-48 rounded border border-gray-300 bg-white object-contain shadow-sm"
-                    />
-                    <button
-                      class="absolute top-1 right-1 bg-red-600 text-white text-xs px-2 py-1 rounded shadow hover:bg-red-700"
-                      on:click={() => removeExistingAttachment(index)}
-                      title="Remove this attachment"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                {/each}
+        <!-- Correspondence -->
+        {#if showCorrespondenceSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              <div class="field">
+                <label class="field-label" for="new-correspondence-name">
+                  New correspondence name
+                </label>
+                <input
+                  id="new-correspondence-name"
+                  type="text"
+                  bind:value={newData.correspondenceName}
+                  placeholder={fileInfo.correspondenceName}
+                  class="control"
+                />
               </div>
-            {:else}
-              <p class="text-sm text-gray-500">No current attachments.</p>
-            {/if}
+              <div class="field">
+                <label class="field-label" for="new-correspondence-email">
+                  New correspondence email
+                </label>
+                <input
+                  id="new-correspondence-email"
+                  type="email"
+                  bind:value={newData.correspondenceEmail}
+                  placeholder={fileInfo.correspondenceEmail}
+                  class="control"
+                />
+              </div>
+              <div class="field">
+                <label class="field-label" for="new-correspondence-phone">
+                  New correspondence phone
+                </label>
+                <input
+                  id="new-correspondence-phone"
+                  type="tel"
+                  bind:value={newData.correspondencePhone}
+                  placeholder={fileInfo.correspondencePhone}
+                  class="control"
+                />
+              </div>
+              <div class="field">
+                <label class="field-label" for="new-correspondence-address">
+                  New correspondence address
+                </label>
+                <input
+                  id="new-correspondence-address"
+                  type="text"
+                  bind:value={newData.correspondenceAddress}
+                  placeholder={fileInfo.correspondenceAddress}
+                  class="control"
+                />
+              </div>
+            </div>
+          </section>
 
-            {#if removedDesignAttachments.length > 0}
-              <div class="mt-4">
-                <h4 class="text-sm font-medium text-gray-700 mb-2">
-                  Removed (will be deleted)
-                </h4>
-                <div class="flex flex-wrap gap-3">
-                  {#each removedDesignAttachments as removedUrl}
-                    <div class="relative">
-                      <img
-                        src={removedUrl}
-                        alt="Removed Attachment"
-                        class="opacity-60 max-h-24 max-w-36 rounded border border-gray-300 object-contain"
-                      />
+          <section class="panel">
+            <div class="panel-head">
+              <span class="panel-icon is-solid">
+                <Icon icon="mdi:paperclip" class="h-5 w-5" />
+              </span>
+              <div class="panel-title">
+                <h2>Supporting documents</h2>
+                <p>PDF files only, up to 10MB each</p>
+              </div>
+            </div>
+            <div class="panel-body field-grid">
+              <div class="field">
+                <label class="field-label" for="power-of-attorney">
+                  New power of attorney (PDF)
+                </label>
+                <input
+                  id="power-of-attorney"
+                  type="file"
+                  accept=".pdf"
+                  on:change={(e) => handleFileChange(e, "PowerOfAttorney")}
+                  class="control control-file"
+                  required
+                />
+                <p class="field-hint">
+                  Upload a PDF of the Power of Attorney (max 10MB).
+                </p>
+                {#if newData.PowerOfAttorney}
+                  <p class="upload-ok">
+                    <Icon
+                      icon="mdi:check-circle-outline"
+                      class="h-4 w-4 shrink-0"
+                    />
+                    <span>File uploaded: {newData.PowerOfAttorney.name}</span>
+                  </p>
+                {/if}
+              </div>
+              <div class="field">
+                <label class="field-label" for="other-attachment">
+                  Other attachment (PDF)
+                </label>
+                <input
+                  id="other-attachment"
+                  type="file"
+                  accept=".pdf"
+                  on:change={(e) => handleFileChange(e, "OtherAttachment")}
+                  class="control control-file"
+                />
+                <p class="field-hint">
+                  Optional: any other relevant document (max 10MB).
+                </p>
+                {#if newData.OtherAttachment}
+                  <p class="upload-ok">
+                    <Icon
+                      icon="mdi:check-circle-outline"
+                      class="h-4 w-4 shrink-0"
+                    />
+                    <span>File uploaded: {newData.OtherAttachment.name}</span>
+                  </p>
+                {/if}
+              </div>
+            </div>
+          </section>
+        {/if}
+
+        <!-- Design attachments -->
+        {#if showDesignAttachmentsSection}
+          <section class="panel">
+
+            <div class="panel-body">
+              <h3 class="subhead">Current attachments</h3>
+              {#if fileInfo.designAttachments && fileInfo.designAttachments.length > 0}
+                <div class="thumb-grid">
+                  {#each fileInfo.designAttachments as attachment, index}
+                    <div class="thumb">
+                      <img src={String(attachment)} alt="Design attachment" />
                       <button
-                        class="absolute top-1 right-1 bg-gray-600 text-white text-xs px-2 py-1 rounded shadow hover:bg-gray-700"
+                        type="button"
+                        class="thumb-action"
+                        on:click={() => removeExistingAttachment(index)}
+                        title="Remove this attachment"
+                      >
+                        <Icon icon="mdi:trash-can-outline" class="h-4 w-4" />
+                        Remove
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {:else}
+                <p class="empty-text">No current attachments.</p>
+              {/if}
+
+              {#if removedDesignAttachments.length > 0}
+                <h3 class="subhead subhead-spaced">
+                  Removed (will be deleted)
+                </h3>
+                <div class="thumb-grid">
+                  {#each removedDesignAttachments as removedUrl}
+                    <div class="thumb is-removed">
+                      <img src={removedUrl} alt="Removed attachment" />
+                      <button
+                        type="button"
+                        class="thumb-action is-undo"
                         on:click={() =>
                           undoRemoveExistingAttachment(removedUrl)}
                         title="Undo remove"
                       >
+                        <Icon icon="mdi:undo-variant" class="h-4 w-4" />
                         Undo
                       </button>
                     </div>
                   {/each}
                 </div>
-              </div>
-            {/if}
-          </div>
+              {/if}
+            </div>
 
-          <!-- Add new attachments -->
-          <div class="p-4 border-t border-gray-200">
-            <label class="block text-sm font-medium text-gray-700 mb-1">
-              Add New Attachments (images, max 10MB each)
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              on:change={handleAddDesignAttachments}
-              class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
-            />
-            {#if newData.DesignAttachments.length > 0}
-              <div class="mt-3 flex flex-wrap gap-3">
-                {#each newData.DesignAttachments as file, index}
-                  <div class="relative">
-                    <img
-                      src={URL.createObjectURL(file)}
-                      alt={file.name}
-                      class="max-h-32 max-w-48 rounded border border-gray-300 bg-white object-contain shadow-sm"
-                      on:load={(e) => {
-                        if (e.target instanceof HTMLImageElement) {
-                          URL.revokeObjectURL(e.target.src);
-                        }
-                      }}
-                    />
+            <div class="panel-body panel-divided">
+              <div class="field">
+                <label class="field-label" for="new-design-attachments">
+                  Add new attachments
+                </label>
+                <input
+                  id="new-design-attachments"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  on:change={handleAddDesignAttachments}
+                  class="control control-file"
+                />
+                <p class="field-hint">Images only, max 10MB each.</p>
+              </div>
+              {#if newData.DesignAttachments.length > 0}
+                <div class="thumb-grid thumb-grid-spaced">
+                  {#each newData.DesignAttachments as file, index}
+                    <div class="thumb">
+                      <img
+                        src={URL.createObjectURL(file)}
+                        alt={file.name}
+                        on:load={(e) => {
+                          if (e.target instanceof HTMLImageElement) {
+                            URL.revokeObjectURL(e.target.src);
+                          }
+                        }}
+                      />
+                      <p class="thumb-name" title={file.name}>{file.name}</p>
+                      <button
+                        type="button"
+                        class="thumb-action"
+                        on:click={() => removeNewAttachment(index)}
+                        title="Remove new attachment"
+                      >
+                        <Icon icon="mdi:trash-can-outline" class="h-4 w-4" />
+                        Remove
+                      </button>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          </section>
+        {/if}
+
+        <!-- Creators -->
+        {#if showCreatorInfoSection}
+          <section class="panel">
+
+            <div class="panel-body entry-stack">
+              {#each newData.designCreators as creator, index}
+                <div class="entry">
+                  <div class="entry-head">
+                    <span class="entry-index">{index + 1}</span>
+                    <span class="entry-copy">
+                      <span class="entry-name">
+                        {creator.name || "New creator"}
+                      </span>
+                    </span>
                     <button
-                      class="absolute top-1 right-1 bg-red-600 text-white text-xs px-2 py-1 rounded shadow hover:bg-red-700"
-                      on:click={() => removeNewAttachment(index)}
-                      title="Remove new attachment"
+                      type="button"
+                      class="btn-quiet is-danger"
+                      on:click={() => removeCreator(index)}
+                      title="Remove creator"
                     >
+                      <Icon icon="mdi:trash-can-outline" class="h-4 w-4" />
                       Remove
                     </button>
-                    <p class="text-xs text-gray-600 mt-1 max-w-48 truncate">
-                      {file.name}
-                    </p>
                   </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        </div>
-      {/if}
-
-      <!-- Creator Information Section -->
-      {#if showCreatorInfoSection}
-        <div
-          class="mb-6 rounded-xl overflow-hidden shadow-sm border border-slate-200"
-        >
-          <!-- Header -->
-          <div class="bg-gray-400 px-6 py-4 flex justify-between items-center">
-            <div class="flex items-center gap-3">
-              <div class="w-1 h-5 bg-gray-400 rounded-full"></div>
-              <span
-                class="text-sm font-semibold tracking-widest text-black-500 uppercase"
-              >
-                Creator(s) Information
-              </span>
-            </div>
-            <button
-              on:click={addCreator}
-              class="flex items-center gap-2 bg-blue-500 hover:bg-blue-400 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all duration-150 shadow-sm hover:shadow-md"
-            >
-              <span class="text-lg leading-none">+</span>
-              Add Creator
-            </button>
-          </div>
-
-          <!-- Cards -->
-          <div class="bg-slate-50 p-5 space-y-4">
-            {#each newData.designCreators as creator, index}
-              <div
-                class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden"
-              >
-                <!-- Card Header -->
-                <div
-                  class="flex items-center justify-between px-5 py-3 bg-slate-100 border-b border-slate-200"
-                >
-                  <div class="flex items-center gap-2">
-                    <span
-                      class="w-6 h-6 rounded-full bg-blue-500 text-white text-xs font-bold flex items-center justify-center"
-                    >
-                      {index + 1}
-                    </span>
-                    <span class="text-sm font-semibold text-slate-700">
-                      {creator.name || "New Creator"}
-                    </span>
-                  </div>
-                  <button
-                    on:click={() => removeCreator(index)}
-                    class="inline-flex items-center gap-1.5 text-xs font-medium text-red-500 hover:text-white bg-red-50 hover:bg-red-500 px-3 py-1.5 rounded-lg transition-all duration-150"
-                    title="Remove creator"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      class="w-3.5 h-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2.5"
-                    >
-                      <polyline points="3 6 5 6 21 6" />
-                      <path d="M19 6l-1 14H6L5 6" />
-                      <path d="M10 11v6M14 11v6" />
-                      <path d="M9 6V4h6v2" />
-                    </svg>
-                    Remove
-                  </button>
-                </div>
-
-                <!-- Fields Grid -->
-                <div
-                  class="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
-                >
-                  <!-- Name -->
-                  <div class="flex flex-col gap-1.5">
-                    <label
-                      class="text-xs font-semibold text-slate-500 uppercase tracking-wider"
-                      >Full Name</label
-                    >
-                    <input
-                      type="text"
-                      bind:value={creator.name}
-                      class="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
-                      placeholder="e.g. John Doe"
-                    />
-                  </div>
-
-                  <!-- Email -->
-                  <div class="flex flex-col gap-1.5">
-                    <label
-                      class="text-xs font-semibold text-slate-500 uppercase tracking-wider"
-                      >Email Address</label
-                    >
-                    <input
-                      type="email"
-                      bind:value={creator.email}
-                      class="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
-                      placeholder="e.g. john@example.com"
-                    />
-                  </div>
-
-                  <!-- Phone -->
-                  <div class="flex flex-col gap-1.5">
-                    <label
-                      class="text-xs font-semibold text-slate-500 uppercase tracking-wider"
-                      >Phone Number</label
-                    >
-                    <input
-                      type="text"
-                      bind:value={creator.phone}
-                      class="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
-                      placeholder="e.g. +1 202 555 0147"
-                    />
-                  </div>
-
-                  <!-- Address -->
-                  <div class="flex flex-col gap-1.5 sm:col-span-2">
-                    <label
-                      class="text-xs font-semibold text-slate-500 uppercase tracking-wider"
-                      >Address</label
-                    >
-                    <input
-                      type="text"
-                      bind:value={creator.address}
-                      class="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all"
-                      placeholder="e.g. 123 Main St, New York, NY 10001"
-                    />
-                  </div>
-
-                  <!-- Nationality -->
-                  <div class="flex flex-col gap-1.5">
-                    <label
-                      class="text-xs font-semibold text-slate-500 uppercase tracking-wider"
-                      >Nationality</label
-                    >
-                    <div class="relative">
+                  <div class="entry-body field-grid">
+                    <div class="field">
+                      <label class="field-label" for={`creator-${index}-name`}>
+                        Full name
+                      </label>
+                      <input
+                        id={`creator-${index}-name`}
+                        type="text"
+                        bind:value={creator.name}
+                        class="control"
+                        placeholder="e.g. John Doe"
+                      />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for={`creator-${index}-email`}>
+                        Email address
+                      </label>
+                      <input
+                        id={`creator-${index}-email`}
+                        type="email"
+                        bind:value={creator.email}
+                        class="control"
+                        placeholder="e.g. john@example.com"
+                      />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for={`creator-${index}-phone`}>
+                        Phone number
+                      </label>
+                      <input
+                        id={`creator-${index}-phone`}
+                        type="tel"
+                        bind:value={creator.phone}
+                        class="control"
+                        placeholder="e.g. +1 202 555 0147"
+                      />
+                    </div>
+                    <div class="field">
+                      <label
+                        class="field-label"
+                        for={`creator-${index}-country`}
+                      >
+                        Nationality
+                      </label>
                       <select
+                        id={`creator-${index}-country`}
                         bind:value={creator.country}
-                        class="w-full px-4 py-3 pr-9 bg-white border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-all appearance-none cursor-pointer"
+                        class="control"
                       >
                         <option value="">Select country</option>
                         {#each Object.entries(countriesMap) as [code, name]}
                           <option value={code}>{name}</option>
                         {/each}
                       </select>
-                      <div
-                        class="pointer-events-none absolute inset-y-0 right-3 flex items-center"
+                    </div>
+                    <div class="field wide">
+                      <label
+                        class="field-label"
+                        for={`creator-${index}-address`}
                       >
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          class="w-4 h-4 text-slate-400"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="2.5"
-                        >
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </div>
+                        Address
+                      </label>
+                      <input
+                        id={`creator-${index}-address`}
+                        type="text"
+                        bind:value={creator.address}
+                        class="control"
+                        placeholder="e.g. 123 Main St, New York, NY 10001"
+                      />
                     </div>
                   </div>
                 </div>
-              </div>
-            {/each}
+              {/each}
 
-            <!-- Empty State -->
-            {#if newData.designCreators.length === 0}
-              <div
-                class="flex flex-col items-center gap-3 py-14 text-slate-400"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  class="w-12 h-12 text-slate-300"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0"
-                  />
-                </svg>
-                <p class="text-sm font-medium text-slate-500">
-                  No creators added yet
-                </p>
-                <p class="text-xs text-slate-400">
-                  Click <span class="font-semibold text-blue-500"
-                    >+ Add Creator</span
-                  > to get started
-                </p>
-              </div>
-            {/if}
-
-            <!-- Current Creators Reference -->
-            {#if fileInfo.designCreators && fileInfo.designCreators.length > 0}
-              <div class="mt-2 pt-5 border-t border-slate-200">
-                <p
-                  class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3"
-                >
-                  Current Creators (Reference)
-                </p>
-                <div class="grid gap-2">
-                  {#each fileInfo.designCreators as creator, index}
-                    <div
-                      class="flex items-start gap-3 bg-white border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-600"
-                    >
-                      <span
-                        class="flex-shrink-0 w-5 h-5 bg-slate-200 text-slate-600 rounded-full text-xs flex items-center justify-center font-semibold"
-                        >{index + 1}</span
-                      >
-                      <span class="leading-relaxed">
-                        <span class="font-medium text-slate-800"
-                          >{creator.name || "N/A"}</span
-                        >
-                        <span class="text-slate-400 mx-1.5">·</span
-                        >{creator.email || "N/A"}
-                        <span class="text-slate-400 mx-1.5">·</span
-                        >{creator.phone || "N/A"}
-                        <span class="text-slate-400 mx-1.5">·</span
-                        >{creator.address || "N/A"}
-                        <span class="text-slate-400 mx-1.5">·</span
-                        >{creator.country || "N/A"}
-                      </span>
-                    </div>
-                  {/each}
+              {#if newData.designCreators.length === 0}
+                <div class="empty-state">
+                  <Icon icon="mdi:account-group-outline" class="h-9 w-9" />
+                  <p>No creators added yet</p>
+                  <span>Use “Add creator” to get started.</span>
                 </div>
-              </div>
-            {/if}
-          </div>
-        </div>
-      {/if}
-      <!-- Section 3: New Address Information (conditionally rendered) -->
-      <!-- svelte-ignore a11y-label-has-associated-control -->
+              {/if}
 
-      {#if showAddressSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-100 px-4 py-2 font-medium text-green-900">
-            NEW ADDRESS INFORMATION
-          </div>
-          <div class="p-4">
-            <div class="grid grid-cols-1 gap-4">
-              <!-- Address -->
-              <div>
-                <!-- svelte-ignore a11y-label-has-associated-control -->
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Applicant Address:
+              <button type="button" class="btn-add" on:click={addCreator}>
+                <Icon icon="mdi:plus" class="h-4 w-4" />
+                Add creator
+              </button>
+            </div>
+          </section>
+        {/if}
+
+        <!-- Applicant address -->
+        {#if showAddressSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              <div class="field wide">
+                <label class="field-label" for="new-applicant-address">
+                  New applicant address
                 </label>
                 <textarea
+                  id="new-applicant-address"
                   bind:value={newData.applicantAddress}
                   placeholder="Enter new applicant address"
                   rows="3"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
+                  class="control"
                 ></textarea>
-                <p class="text-xs text-gray-500 mt-1">
+                <p class="field-hint">
                   Enter the new address for the applicant.
                 </p>
               </div>
-
-              <!-- Email -->
-              <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Applicant Email:
+              <div class="field">
+                <label class="field-label" for="new-applicant-email">
+                  New applicant email
                 </label>
                 <input
+                  id="new-applicant-email"
                   type="email"
                   bind:value={newData.applicantEmail}
                   placeholder={fileInfo.applicantEmail}
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
+                  class="control"
                 />
-                <p class="text-xs text-gray-500 mt-1">
-                  Optional: Enter new email address for the applicant.
+                <p class="field-hint">
+                  Optional: new email address for the applicant.
                 </p>
               </div>
-
-              <!-- Container -->
-              <div class="flex gap-6">
-                <!-- Phone -->
-                <div class="w-1/2">
-                  <label class="block text-sm font-medium text-gray-700 mb-1">
-                    New Applicant Phone:
-                  </label>
-                  <input
-                    type="tel"
-                    bind:value={newData.applicantPhone}
-                    placeholder={fileInfo.applicantPhone}
-                    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
-                  />
-                  <p class="text-xs text-gray-500 mt-1">
-                    Optional: Enter new phone number for the applicant.
-                  </p>
-                </div>
+              <div class="field">
+                <label class="field-label" for="new-applicant-phone">
+                  New applicant phone
+                </label>
+                <input
+                  id="new-applicant-phone"
+                  type="tel"
+                  bind:value={newData.applicantPhone}
+                  placeholder={fileInfo.applicantPhone}
+                  class="control"
+                />
+                <p class="field-hint">
+                  Optional: new phone number for the applicant.
+                </p>
               </div>
             </div>
-          </div>
-        </div>
-      {/if}
-      <!-- Section 3: New Class/Description (conditionally rendered) -->
-      <!-- svelte-ignore a11y-label-has-associated-control -->
+          </section>
+        {/if}
 
-      {#if showClassSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-100 px-4 py-2 font-medium text-green-900">
-            NEW CLASS INFORMATION / DISCLAIMER
-          </div>
-          <div class="p-4">
-            <div class="grid grid-cols-1 gap-4">
-              <!-- Class -->
+        <!-- Class / description / disclaimer -->
+        {#if showClassSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
               {#if fileInfo.fileStatus !== ApplicationStatuses.AwaitingCertification && fileInfo.fileStatus !== ApplicationStatuses.Publication}
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1"
-                    >Select New Class:
+                <div class="field wide">
+                  <label class="field-label" for="new-file-class">
+                    Select new class
                   </label>
                   <select
+                    id="new-file-class"
                     bind:value={newData.fileClass}
-                    on:change={() => { newData.classDescription = tradeMarkClassesMap.get(newData.fileClass) ?? null; }}
-                    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
+                    on:change={() => {
+                      newData.classDescription =
+                        tradeMarkClassesMap.get(newData.fileClass) ?? null;
+                    }}
+                    class="control"
                   >
-                    <option value="" disabled selected>Select class</option>
+                    <option value={0} disabled>Select class</option>
                     {#each classOptions as option}
                       <option value={option.id}>{option.name}</option>
                     {/each}
                   </select>
-                  <p class="text-xs text-gray-500 mt-1">
-                    Enter the new class for the file.
-                  </p>
+                  <p class="field-hint">Choose the new class for the file.</p>
                 </div>
-
-                <!-- Description -->
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1">
-                    New Class Description:
+                <div class="field wide">
+                  <label class="field-label" for="new-class-description">
+                    New class description
                   </label>
                   <textarea
+                    id="new-class-description"
                     bind:value={newData.classDescription}
                     placeholder={fileInfo.classDescription}
+                    rows="3"
                     disabled
-                    class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100 text-gray-700 cursor-not-allowed"
+                    class="control"
                   ></textarea>
-                  <p class="text-xs text-gray-500 mt-1">
-                    Auto-filled based on selected class.
+                  <p class="field-hint">
+                    Auto-filled based on the selected class.
                   </p>
                 </div>
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1">
-                    New Specification of Goods:
+                <div class="field wide">
+                  <label class="field-label" for="new-specification">
+                    New specification of goods
                   </label>
                   <textarea
+                    id="new-specification"
                     bind:value={newData.additionalDescription}
                     placeholder={fileInfo.additionalDescription}
-                    class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
+                    rows="3"
+                    class="control"
                   ></textarea>
-                  <p class="text-xs text-gray-500 mt-1">
-                    Optional: Enter new specification of goods/services.
+                  <p class="field-hint">
+                    Optional: new specification of goods/services.
                   </p>
                 </div>
               {/if}
-              <!-- Disclaimer -->
-              <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New Disclaimer:
+              <div class="field wide">
+                <label class="field-label" for="new-disclaimer">
+                  New disclaimer
                 </label>
                 <textarea
+                  id="new-disclaimer"
                   bind:value={newData.disclaimer}
                   placeholder={fileInfo.disclaimer}
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
+                  rows="3"
+                  class="control"
                 ></textarea>
-                <p
-                  class="text-xs text-gray-500 px-4 pb-4 mt-1 italic text-center md:text-left"
+              </div>
+            </div>
+            <p class="panel-note">
+              <Icon icon="mdi:information-outline" class="h-4 w-4 shrink-0" />
+              <span>
+                Files in Publication and Awaiting Certification can only update
+                disclaimer.
+              </span>
+            </p>
+          </section>
+        {/if}
+
+        <!-- Title / representation -->
+        {#if showTitleSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              {#if fileInfo.fileStatus !== ApplicationStatuses.AwaitingCertification && fileInfo.fileStatus !== ApplicationStatuses.Publication}
+                <div class="field">
+                  <label class="field-label" for="new-file-title">
+                    New file title
+                  </label>
+                  <input
+                    id="new-file-title"
+                    type="text"
+                    bind:value={newData.fileTitle}
+                    placeholder="Enter new file title/wordmark"
+                    class="control"
+                  />
+                </div>
+              {/if}
+              <div class="field">
+                <label class="field-label" for="new-representation-type">
+                  New representation type
+                </label>
+                <select
+                  id="new-representation-type"
+                  bind:value={newData.trademarkLogo}
+                  class="control"
                 >
-                  Note: Files in Publication and Awaiting Certification can only
-                  update disclaimer.
-                </p>
+                  <option value={null} disabled>--Select type--</option>
+                  <option value="WordMark">Wordmark</option>
+                  <option value="WordAndDevice">Word and Device</option>
+                  <option value="Device">Device</option>
+                </select>
+                <p class="field-hint">Select the type of trademark logo.</p>
               </div>
-            </div>
-          </div>
-        </div>
-      {/if}
-      <!-- Section 4: Title/Representation -->
-      {#if showTitleSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-yellow-100 px-4 py-2 font-medium text-yellow-900">
-            NEW INFORMATION
-          </div>
 
-          <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <!-- New File Title -->
-            {#if fileInfo.fileStatus !== ApplicationStatuses.AwaitingCertification && fileInfo.fileStatus !== ApplicationStatuses.Publication}
-              <div class="md:col-span-1">
-                <!-- svelte-ignore a11y-label-has-associated-control -->
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  New File Title:
-                </label>
-                <input
-                  type="text"
-                  bind:value={newData.fileTitle}
-                  placeholder="Enter new file title/wordmark"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-                />
-              </div>
-            {/if}
-            <!-- Trademark Logo Type Dropdown -->
-            <div>
-              <!-- svelte-ignore a11y-label-has-associated-control -->
-              <label class="block text-sm font-medium text-gray-700 mb-1">
-                New Representation Type:
-              </label>
-              <select
-                bind:value={newData.trademarkLogo}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-              >
-                <option value="" disabled selected>--Select type--</option>
-                <option value="WordMark">Wordmark</option>
-                <option value="WordAndDevice">Word and Device</option>
-                <option value="Device">Device</option>
-              </select>
-              <p class="text-xs text-gray-500 mt-1">
-                Select the type of trademark logo.
-              </p>
-            </div>
-
-            {#if newData.trademarkLogo === "Device" || newData.trademarkLogo === "WordAndDevice"}
-              <!-- Representation Upload -->
-              <div>
-                <!-- svelte-ignore a11y-label-has-associated-control -->
-                <label class="block text-sm font-medium text-gray-700 mb-1">
-                  Upload New Representation : <span class="text-red-500">*</span
-                  >
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  on:change={handleImageUpload}
-                  class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-yellow-500 focus:border-yellow-500"
-                  required
-                />
-
-                <p class="text-xs text-gray-500 mt-1">
-                  Only image files allowed (jpgmax 10MB).
-                </p>
-                {#if newData.Representation}
-                  <div class="mt-2 flex items-center gap-2 text-green-800">
-                    <Icon
-                      icon="lucide:check-circle"
-                      width="1rem"
-                      height="1rem"
-                    />
-                    <span class="text-sm"
-                      >File uploaded: {newData.Representation.name}</span
-                    >
-                  </div>
-                  {#if newData.Representation.type.startsWith("image/")}
-                    <div class="mt-2">
+              {#if newData.trademarkLogo === "Device" || newData.trademarkLogo === "WordAndDevice"}
+                <div class="field wide">
+                  <label class="field-label" for="new-representation">
+                    Upload new representation <span class="req">*</span>
+                  </label>
+                  <input
+                    id="new-representation"
+                    type="file"
+                    accept="image/*"
+                    on:change={handleImageUpload}
+                    class="control control-file"
+                    required
+                  />
+                  <p class="field-hint">
+                    Only image files (e.g. JPG, PNG) are allowed, max 10MB.
+                  </p>
+                  {#if newData.Representation}
+                    <p class="upload-ok">
+                      <Icon
+                        icon="mdi:check-circle-outline"
+                        class="h-4 w-4 shrink-0"
+                      />
+                      <span>File uploaded: {newData.Representation.name}</span>
+                    </p>
+                    {#if newData.Representation.type.startsWith("image/")}
                       <img
                         src={URL.createObjectURL(newData.Representation)}
                         alt="Preview"
-                        class="max-h-40 max-w-full rounded border border-gray-300 object-contain"
+                        class="representation"
                         on:load={(e) => {
                           // Revoke the object URL after image loads to avoid memory leaks
                           if (e.target instanceof HTMLImageElement) {
@@ -1963,399 +1892,404 @@
                           }
                         }}
                       />
+                    {/if}
+                  {/if}
+                </div>
+              {/if}
+            </div>
+            <p class="panel-note">
+              <Icon icon="mdi:information-outline" class="h-4 w-4 shrink-0" />
+              <span>
+                Files in Publication and Awaiting Certification can only update
+                representation.
+              </span>
+            </p>
+          </section>
+        {/if}
+
+        <!-- Design information -->
+        {#if showDesignInformationSection}
+          <section class="panel">
+            <div class="panel-body field-grid">
+              <div class="field wide">
+                <label class="field-label" for="new-design-title">
+                  New title of design
+                </label>
+                <input
+                  id="new-design-title"
+                  type="text"
+                  bind:value={newData.titleOfDesign}
+                  placeholder={fileInfo.fileTitle}
+                  class="control"
+                />
+              </div>
+              <div class="field wide">
+                <label class="field-label" for="new-novelty-statement">
+                  New statement of novelty
+                </label>
+                <input
+                  id="new-novelty-statement"
+                  type="text"
+                  bind:value={newData.noveltyStatement}
+                  placeholder={fileInfo.noveltyStatement}
+                  class="control"
+                />
+              </div>
+            </div>
+          </section>
+        {/if}
+
+        <!-- Inventors -->
+        {#if updateType === ClericalUpdateTypes.EditInventors}
+          <section class="panel">
+            <div class="panel-body entry-stack">
+              {#each inventors as inventor, i}
+                {@const marked = inventorsMarkedForDeletion.includes(i)}
+                <div class="entry" class:is-marked={marked}>
+                  <div class="entry-head">
+                    <button
+                      type="button"
+                      class="entry-toggle"
+                      aria-expanded={!!openInventors[i]}
+                      on:click={() => (openInventors[i] = !openInventors[i])}
+                    >
+                      <span class="entry-index">{i + 1}</span>
+                      <span class="entry-copy">
+                        <span class="entry-name">
+                          {inventor.name || `Inventor ${i + 1}`}
+                        </span>
+                        {#if marked}
+                          <span class="entry-flag">To be deleted</span>
+                        {/if}
+                      </span>
+                      <Icon
+                        icon="mdi:chevron-down"
+                        class="h-5 w-5 shrink-0 transition-transform {openInventors[
+                          i
+                        ]
+                          ? 'rotate-180'
+                          : ''}"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-quiet"
+                      class:is-danger={!marked}
+                      on:click={() => toggleInventorDeletion(i)}
+                      title={marked ? "Undo Remove" : "Delete Inventor"}
+                    >
+                      <Icon
+                        icon={marked
+                          ? "mdi:undo-variant"
+                          : "mdi:trash-can-outline"}
+                        class="h-4 w-4"
+                      />
+                      {marked ? "Undo" : "Delete"}
+                    </button>
+                  </div>
+                  {#if openInventors[i]}
+                    <div class="entry-body field-grid">
+                      <div class="field">
+                        <label class="field-label" for={`inventor-${i}-name`}>
+                          Name
+                        </label>
+                        <input
+                          id={`inventor-${i}-name`}
+                          type="text"
+                          bind:value={inventor.name}
+                          class="control"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label
+                          class="field-label"
+                          for={`inventor-${i}-address`}
+                        >
+                          Address
+                        </label>
+                        <input
+                          id={`inventor-${i}-address`}
+                          type="text"
+                          bind:value={inventor.address}
+                          class="control"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for={`inventor-${i}-email`}>
+                          Email
+                        </label>
+                        <input
+                          id={`inventor-${i}-email`}
+                          type="email"
+                          bind:value={inventor.email}
+                          class="control"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for={`inventor-${i}-phone`}>
+                          Phone
+                        </label>
+                        <input
+                          id={`inventor-${i}-phone`}
+                          type="tel"
+                          bind:value={inventor.phone}
+                          class="control"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label
+                          class="field-label"
+                          for={`inventor-${i}-nationality`}
+                        >
+                          Nationality
+                        </label>
+                        <select
+                          id={`inventor-${i}-nationality`}
+                          bind:value={inventor.country}
+                          class="control"
+                          required
+                        >
+                          <option value="" disabled>Select nationality</option>
+                          {#each Object.entries(countriesMap) as [code, name]}
+                            <option value={name}>{name}</option>
+                          {/each}
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for={`inventor-${i}-state`}>
+                          State
+                        </label>
+                        <input
+                          id={`inventor-${i}-state`}
+                          type="text"
+                          bind:value={inventor.state}
+                          class="control"
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label class="field-label" for={`inventor-${i}-city`}>
+                          City
+                        </label>
+                        <input
+                          id={`inventor-${i}-city`}
+                          type="text"
+                          bind:value={inventor.city}
+                          class="control"
+                          required
+                        />
+                      </div>
                     </div>
                   {/if}
-                {/if}
-              </div>
-            {/if}
-          </div>
-          <p
-            class="text-xs text-gray-500 px-4 pb-4 mt-1 italic text-center md:text-left"
-          >
-            Note: Files in Publication and Awaiting Certification can only
-            update representation.
-          </p>
-        </div>
-      {/if}
-
-      {#if showDesignInformationSection}
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-300 px-4 py-2 font-medium text-black">
-            NEW DESIGN INFORMATION
-          </div>
-
-          <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="md:col-span-2">
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Title of Design:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.titleOfDesign}
-                placeholder={fileInfo.fileTitle}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-            <!-- <div>
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Design Type:
-              </label>
-              <select
-                bind:value={newData.designType}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
-              >
-                <option value="" disabled selected>Select design type</option>
-                <option value={0}>Textile</option>
-                <option value={1}>Non-Textile</option>
-              </select>
-            </div> -->
-            <div class="md:col-span-2">
-              <label
-                for=""
-                class="block text-sm font-medium text-gray-700 mb-1"
-              >
-                New Statement of Novelty:
-              </label>
-              <input
-                type="text"
-                bind:value={newData.noveltyStatement}
-                placeholder={fileInfo.noveltyStatement}
-                class="w-full px-3 py-2 border border-gray-300 rounded-md bg-gray-100"
-              />
-            </div>
-          </div>
-        </div>
-      {/if}
-      {#if updateType === ClericalUpdateTypes.EditInventors}
-        <div class="mb-6 border border-purple-300 rounded-md overflow-hidden">
-          <div class="bg-purple-100 px-4 py-2 font-medium text-purple-900">
-            EXISTING INVENTORS
-          </div>
-          <div class="p-4">
-            {#each inventors as inventor, i}
-              <details
-                class="mb-4 border border-gray-300 rounded-lg shadow-sm overflow-hidden relative"
-                bind:open={openInventors[i]}
-              >
-                <summary
-                  class="cursor-pointer font-semibold text-lg bg-gray-200 px-4 py-2 flex items-center justify-between"
-                >
-                  <span>Inventor {i + 1}</span>
-                  {#if inventorsMarkedForDeletion.includes(i)}
-                    <span
-                      class="ml-20 px-2 py-1 bg-red-100 text-red-700 rounded text-xs"
-                      >To be deleted</span
-                    >
-                  {/if}
-                </summary>
-                <!-- Delete button at top right, always visible -->
-                <button
-                  type="button"
-                  class="absolute top-2 right-2 px-2 py-1 rounded transition-colors z-10 mb-2
-                                        {inventorsMarkedForDeletion.includes(i)
-                    ? 'bg-red-800 text-white border border-red-700'
-                    : 'bg-red-600 text-white hover:bg-red-700'}"
-                  on:click={() => toggleInventorDeletion(i)}
-                  title={inventorsMarkedForDeletion.includes(i)
-                    ? "Undo Remove"
-                    : "Delete Inventor"}
-                >
-                  {inventorsMarkedForDeletion.includes(i)
-                    ? "Undo Remove"
-                    : "Delete"}
-                </button>
-                <div
-                  class="mt-2 grid grid-cols-1 md:grid-cols-2 gap-4 px-4 pb-4
-                                    {inventorsMarkedForDeletion.includes(i)
-                    ? 'bg-red-50 opacity-70'
-                    : ''}"
-                >
-                  <div>
-                    <label
-                      for={`inventor-${i}-name`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >Name:</label
-                    >
-                    <input
-                      id={`inventor-${i}-name`}
-                      type="text"
-                      bind:value={inventor.name}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-address`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >Address:</label
-                    >
-                    <input
-                      id={`inventor-${i}-address`}
-                      type="text"
-                      bind:value={inventor.address}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-email`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >Email:</label
-                    >
-                    <input
-                      id={`inventor-${i}-email`}
-                      type="email"
-                      bind:value={inventor.email}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-phone`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >Phone:</label
-                    >
-                    <input
-                      id={`inventor-${i}-phone`}
-                      type="tel"
-                      bind:value={inventor.phone}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-nationality`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >Nationality:</label
-                    >
-                    <select
-                      id={`inventor-${i}-nationality`}
-                      bind:value={inventor.country}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    >
-                      <option value="" disabled selected
-                        >Select nationality</option
-                      >
-                      {#each Object.entries(countriesMap) as [code, name]}
-                        <option value={name}>{name}</option>
-                      {/each}
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-state`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >State:</label
-                    >
-                    <input
-                      id={`inventor-${i}-state`}
-                      type="text"
-                      bind:value={inventor.state}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label
-                      for={`inventor-${i}-city`}
-                      class="block text-sm font-medium text-gray-700 mb-1"
-                      >City:</label
-                    >
-                    <input
-                      id={`inventor-${i}-city`}
-                      type="text"
-                      bind:value={inventor.city}
-                      class="w-full px-3 py-2 border rounded-md"
-                      required
-                    />
-                  </div>
                 </div>
-              </details>
-            {/each}
+              {/each}
 
-            <!-- Add Inventor Button -->
-            <button
-              type="button"
-              class="bg-purple-600 text-white px-4 py-2 rounded-md hover:bg-purple-700 transition-colors mt-4"
-              on:click={addInventorForm}
-            >
-              Add Inventor
-            </button>
-          </div>
-        </div>
-      {/if}
-      {#if updateType === ClericalUpdateTypes.PriorityInfo && patentTypeValue !== null && fileInfo.patentType !== 1}
-        {#if isPCTorConventional()}
-          <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-            <div class="bg-blue-100 px-4 py-2 font-medium text-blue-900">
-              FIRST PRIORITY INFORMATION
+              <button type="button" class="btn-add" on:click={addInventorForm}>
+                <Icon icon="mdi:plus" class="h-4 w-4" />
+                Add inventor
+              </button>
             </div>
-            <div class="p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label
-                  for={`first-priority-number`}
-                  class="block text-sm font-medium text-gray-700 mb-1"
-                  >Priority Number</label
-                >
-                <input
-                  id={`first-priority-number`}
-                  type="text"
-                  bind:value={firstPriorityInfo.number}
-                  class="w-full px-3 py-2 border rounded-md"
-                />
-              </div>
-              <div>
-                <label
-                  for={`first-priority-country`}
-                  class="block text-sm font-medium text-gray-700 mb-1"
-                  >Country</label
-                >
-                <select
-                  id={`first-priority-country`}
-                  bind:value={firstPriorityInfo.country}
-                  class="w-full px-3 py-2 border rounded-md"
-                >
-                  <option value="" disabled selected>Select country</option>
-                  {#each Object.entries(countriesMap) as [code, name]}
-                    <option value={name}>{name}</option>
-                  {/each}
-                </select>
-              </div>
-              <div>
-                <label
-                  for={`first-priority-date`}
-                  class="block text-sm font-medium text-gray-700 mb-1"
-                  >Date</label
-                >
-                <input
-                  id={`first-priority-date`}
-                  type="date"
-                  bind:value={firstPriorityInfo.date}
-                  class="w-full px-3 py-2 border rounded-md"
-                />
-              </div>
-            </div>
-          </div>
+          </section>
         {/if}
 
-        <!-- Priority Info Section -->
-        <div class="mb-6 border border-gray-300 rounded-md overflow-hidden">
-          <div class="bg-green-100 px-4 py-2 font-medium text-green-900">
-            PRIORITY INFORMATION
-          </div>
-          <div class="p-4">
-            {#each priorityInfoList as info, i}
-              <div
-                class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-2 items-center"
-              >
-                <input
-                  type="text"
-                  bind:value={info.number}
-                  placeholder="Priority Number"
-                  class="px-3 py-2 border rounded-md"
-                />
-                <select
-                  bind:value={info.country}
-                  class="w-full px-3 py-2 border rounded-md"
-                >
-                  <option value="" disabled selected>Select country</option>
-                  {#each Object.entries(countriesMap) as [code, name]}
-                    <option value={name}>{name}</option>
-                  {/each}
-                </select>
-                <input
-                  type="date"
-                  bind:value={info.date}
-                  class="px-3 py-2 border rounded-md"
-                />
-                <div class="flex justify-end">
-                  <button
-                    type="button"
-                    class="bg-red-600 hover:bg-red-700 text-white px-1 py-1 rounded-md transition-colors"
-                    on:click={() => removePriorityInfo(i)}
+        <!-- Priority information -->
+        {#if updateType === ClericalUpdateTypes.PriorityInfo && patentTypeValue !== null && fileInfo.patentType !== 1}
+          {#if isPCTorConventional()}
+            <section class="panel">
+              <div class="panel-head">
+                <span class="panel-icon is-solid">
+                  <Icon icon="mdi:flag-outline" class="h-5 w-5" />
+                </span>
+                <div class="panel-title">
+                  <h2>First priority information</h2>
+                  <p>The earliest priority claim for this file</p>
+                </div>
+              </div>
+              <div class="panel-body field-grid cols-3">
+                <div class="field">
+                  <label class="field-label" for="first-priority-number">
+                    Priority number
+                  </label>
+                  <input
+                    id="first-priority-number"
+                    type="text"
+                    bind:value={firstPriorityInfo.number}
+                    class="control"
+                  />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="first-priority-country">
+                    Country
+                  </label>
+                  <select
+                    id="first-priority-country"
+                    bind:value={firstPriorityInfo.country}
+                    class="control"
                   >
-                    Delete
-                  </button>
+                    <option value="" disabled>Select country</option>
+                    {#each Object.entries(countriesMap) as [code, name]}
+                      <option value={name}>{name}</option>
+                    {/each}
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="first-priority-date">
+                    Date
+                  </label>
+                  <input
+                    id="first-priority-date"
+                    type="date"
+                    bind:value={firstPriorityInfo.date}
+                    class="control"
+                  />
                 </div>
               </div>
-            {/each}
-            <button
-              type="button"
-              class="bg-blue-600 text-white px-4 py-2 rounded-md mt-2"
-              on:click={addPriorityInfo}
-            >
-              Add Priority Info
-            </button>
-          </div>
-        </div>
-      {/if}
-      {#if updateType === ClericalUpdateTypes.PriorityInfo && patentTypeValue !== null && fileInfo.patentType === 1}
-        <div class="mb-6 border border-red-300 rounded-md overflow-hidden">
-          <div class="bg-red-100 px-4 py-2 font-medium text-red-900">
-            NOT ALLOWED
-          </div>
-          <div class="p-4 text-red-700">
-            Clerical update for Priority Information is not allowed for
-            Non-Conventional patent files.
-          </div>
-        </div>
-      {/if}
-      <!-- Submit Button -->
-      <div class="flex justify-end">
-        {#if isReadyForPayment}
-          <!-- Pay Button -->
-          <button
-            on:click={handleSubmit}
-            class="bg-green-800 text-white px-6 py-2 rounded-md hover:bg-green-700 transition-colors flex items-center"
-            disabled={isProcessing}
-          >
-            {#if isProcessing}
-              <svg
-                class="animate-spin -ml-1 mr-2 h-4 w-4 text-white"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                />
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291..."
-                />
-              </svg>
-              Processing...
-            {:else}
-              Pay
-            {/if}
-          </button>
-        {:else}
-          <!-- Disabled Button -->
-          <button
-            class="bg-gray-400 text-white px-6 py-2 rounded-md cursor-not-allowed"
-            disabled
-          >
-            Pay
-          </button>
+            </section>
+          {/if}
+
+          <section class="panel">
+            <div class="panel-head">
+              <span class="panel-icon is-solid">
+                <Icon icon="mdi:calendar-clock-outline" class="h-5 w-5" />
+              </span>
+              <div class="panel-title">
+                <h2>Priority information</h2>
+                <p>Edit, add or remove priority claims</p>
+              </div>
+            </div>
+            <div class="panel-body entry-stack">
+              {#each priorityInfoList as info, i}
+                <div class="entry">
+                  <div class="entry-head">
+                    <span class="entry-index">{i + 1}</span>
+                    <span class="entry-copy">
+                      <span class="entry-name">Priority {i + 1}</span>
+                    </span>
+                    <button
+                      type="button"
+                      class="btn-quiet is-danger"
+                      on:click={() => removePriorityInfo(i)}
+                    >
+                      <Icon icon="mdi:trash-can-outline" class="h-4 w-4" />
+                      Delete
+                    </button>
+                  </div>
+                  <div class="entry-body field-grid cols-3">
+                    <div class="field">
+                      <label class="field-label" for={`priority-${i}-number`}>
+                        Priority number
+                      </label>
+                      <input
+                        id={`priority-${i}-number`}
+                        type="text"
+                        bind:value={info.number}
+                        placeholder="Priority Number"
+                        class="control"
+                      />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for={`priority-${i}-country`}>
+                        Country
+                      </label>
+                      <select
+                        id={`priority-${i}-country`}
+                        bind:value={info.country}
+                        class="control"
+                      >
+                        <option value="" disabled>Select country</option>
+                        {#each Object.entries(countriesMap) as [code, name]}
+                          <option value={name}>{name}</option>
+                        {/each}
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for={`priority-${i}-date`}>
+                        Date
+                      </label>
+                      <input
+                        id={`priority-${i}-date`}
+                        type="date"
+                        bind:value={info.date}
+                        class="control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              {/each}
+              <button type="button" class="btn-add" on:click={addPriorityInfo}>
+                <Icon icon="mdi:plus" class="h-4 w-4" />
+                Add priority info
+              </button>
+            </div>
+          </section>
         {/if}
-      </div>
+        {#if updateType === ClericalUpdateTypes.PriorityInfo && patentTypeValue !== null && fileInfo.patentType === 1}
+          <div class="notice" role="alert">
+            <Icon icon="mdi:block-helper" class="h-5 w-5 shrink-0" />
+            <p>
+              <strong>Not allowed.</strong>
+              Clerical update for Priority Information is not allowed for Non-Conventional
+              patent files.
+            </p>
+          </div>
+        {/if}
+
+      </section>
+
+      <details class="file-details">
+        <summary>
+          <Icon icon="mdi:file-document-outline" class="h-4 w-4 shrink-0" />
+          <span>Other file details</span>
+          <span class="details-chevron">
+            <Icon icon="mdi:chevron-down" class="h-4 w-4" />
+          </span>
+        </summary>
+        <dl class="other-details-grid data-grid">
+          {#each otherFields as field (field.key)}
+            <div class="data-item">
+              <dt>{field.label}</dt>
+              <dd>{display(field.value)}</dd>
+            </div>
+          {/each}
+          {#if isTrademark && !showTitleSection}
+            <div class="data-item">
+              <dt>Current representation</dt>
+              <dd>
+                {#if fileInfo.representationUrl}
+                  <img src={fileInfo.representationUrl} alt="Current representation" class="representation" />
+                {:else}
+                  —
+                {/if}
+              </dd>
+            </div>
+          {/if}
+        </dl>
+      </details>
+
+      <footer class="cu-actions">
+        <div class="action-copy">
+          <span>Review your changes</span>
+          <p>Confirm the new information is correct before continuing.</p>
+        </div>
+        <button
+          type="button"
+          on:click={handleSubmit}
+          class="btn-primary"
+          disabled={isProcessing || !isReadyForPayment}
+        >
+          {#if isProcessing}
+            <Icon icon="line-md:loading-loop" class="h-4 w-4" />
+            Processing...
+          {:else}
+            <Icon icon="mdi:credit-card-outline" class="h-4 w-4" />
+            Continue to payment
+          {/if}
+        </button>
+      </footer>
     </div>
   </div>
 </div>
@@ -2373,5 +2307,174 @@
   }
   .animate-fade-in-up {
     animation: fade-in-up 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .clerical-update { --cu-green: #166534; color: #1f2937; background: #f8fafc; }
+
+  /* Header */
+  .cu-header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin-bottom: 24px; padding: 4px 0 20px; border-bottom: 1px solid #e2e8f0; }
+  .back-link { display: inline-flex; min-height: 44px; flex-shrink: 0; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #4b5563; font-size: 13px; }
+  .back-link:hover { background: #f0fdf4; color: var(--cu-green); }
+  .cu-heading { min-width: 0; flex: 1; }
+  .cu-heading h1 { color: #202923; font-size: 20px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
+  .cu-heading p { margin-top: 4px; color: #64748b; font-size: 13px; line-height: 1.5; }
+  .heading-meta { display: flex; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; }
+  .meta-chip { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; color: #475569; font-size: 11px; font-weight: 500; overflow-wrap: anywhere; }
+
+  /* Layout */
+  .cu-layout { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; }
+  .cu-reference, .cu-form { container-type: inline-size; display: flex; min-width: 0; flex-direction: column; gap: 24px; padding: 28px; }
+  .cu-reference { border-bottom: 1px solid #e2e8f0; }
+  .cu-form:not(.has-priority) > .panel:first-of-type > .panel-body:first-child { padding-top: 0; }
+
+  /* Panels */
+  .panel { min-width: 0; }
+  .panel-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #e2e8f0; }
+  .panel-icon { display: flex; width: 36px; height: 36px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; color: #64748b; }
+  .panel-icon.is-solid { border-color: #dcfce7; background: #f0fdf4; color: var(--cu-green); }
+  .panel-title { min-width: 0; flex: 1; }
+  .panel-title h2 { color: #1f2937; font-size: 14px; font-weight: 600; }
+  .panel-title p { margin-top: 4px; color: #64748b; font-size: 12px; line-height: 1.5; }
+  .panel-body { padding: 24px 0 0; }
+  .panel-divided { margin-top: 20px; border-top: 1px solid #e2e8f0; }
+  .panel-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 20px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; color: #64748b; font-size: 12px; line-height: 1.5; }
+  .panel-loading { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 18px; color: #68766d; font-size: 13px; }
+  .panel-skeleton { display: flex; flex-direction: column; gap: 14px; padding: 18px; }
+  .panel-skeleton span { height: 44px; border-radius: 6px; background: #edf2ee; }
+  .panel-skeleton span:first-child { width: 45%; height: 18px; }
+
+  /* Current record */
+  .data-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+  .data-item { min-width: 0; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
+  .data-item.wide { grid-column: 1 / -1; }
+  .data-item dt { color: #64748b; font-size: 11px; font-weight: 500; }
+  .data-item dd { margin-top: 3px; color: #334155; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+  .comparison-values .data-item { padding: 0; border: 0; }
+  .comparison-values dt { color: #475569; font-size: 12px; font-weight: 600; }
+  .comparison-values dd { min-height: 44px; margin-top: 6px; padding: 11px 12px; border: 1px solid #f1f5f9; border-radius: 6px; background: #f8fafc; color: #334155; font-size: 14px; white-space: pre-wrap; }
+  .comparison-values dd.multiline { min-height: 82px; }
+  .read-only-label { flex-shrink: 0; color: #64748b; font-size: 11px; }
+  .representation { max-width: 100%; max-height: 192px; margin-top: 4px; border: 1px solid #dce4de; border-radius: 6px; background: #fff; object-fit: contain; }
+  .ref-list { display: flex; flex-direction: column; gap: 16px; }
+  .reference-person { min-width: 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fbfcfd; }
+  .reference-person-heading { display: flex; align-items: center; gap: 8px; }
+  .reference-person h3 { color: #334155; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .reference-person .data-grid { margin-top: 16px; }
+  .reference-person .data-item { padding-bottom: 0; border-bottom: 0; }
+  .file-details { grid-column: 1 / -1; min-width: 0; border-top: 1px solid #e2e8f0; }
+  .file-details summary { display: flex; min-height: 56px; align-items: center; gap: 8px; padding: 16px 28px; color: #475569; font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+  .file-details summary::-webkit-details-marker { display: none; }
+  .file-details summary:hover { background: #f8fafc; }
+  .file-details summary:focus-visible { outline: 2px solid var(--cu-green); outline-offset: -3px; }
+  .details-chevron { margin-left: auto; }
+  .file-details[open] .details-chevron { transform: rotate(180deg); }
+  .other-details-grid { padding: 8px 28px 24px; }
+
+  /* Fields */
+  .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 18px; align-items: start; }
+  .field-grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+  .field { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+  .field.wide { grid-column: 1 / -1; }
+  .field-label { color: #374151; font-size: 12px; font-weight: 600; }
+  .req { color: #b42318; }
+  .field-hint { color: #64748b; font-size: 12px; line-height: 1.5; }
+  .control { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #1f2937; font-size: 14px; line-height: 1.4; transition: border-color 150ms ease, box-shadow 150ms ease; }
+  .control::placeholder { color: #9aa59e; }
+  .control:focus { border-color: var(--cu-green); outline: none; box-shadow: 0 0 0 3px rgba(22, 101, 52, 0.12); }
+  .control:disabled { background: #f1f4f2; color: #68766d; cursor: not-allowed; }
+  textarea.control { resize: vertical; }
+  .control-file { padding: 6px; color: #59665e; font-size: 13px; cursor: pointer; }
+  .control-file::file-selector-button { margin-right: 12px; padding: 7px 12px; border: 1px solid #d1d9d4; border-radius: 6px; background: #f5f8f6; color: var(--cu-green); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .upload-ok { display: flex; align-items: flex-start; gap: 6px; color: var(--cu-green); font-size: 13px; overflow-wrap: anywhere; }
+  .upload-ok span { min-width: 0; }
+
+  /* Repeating entries (creators, inventors, priorities) */
+  .entry-stack { display: flex; flex-direction: column; gap: 12px; }
+  .entry { overflow: hidden; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; }
+  .entry-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #f8fafc; }
+  .entry-toggle { display: flex; min-width: 0; min-height: 40px; flex: 1; align-items: center; gap: 10px; border-radius: 6px; color: #59665e; text-align: left; }
+  .entry-index { display: flex; width: 24px; height: 24px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 600; }
+  .entry-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+  .entry-name { overflow: hidden; color: #26362d; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-flag { color: #b42318; font-size: 11px; font-weight: 600; }
+  .entry-body { padding: 14px; border-top: 1px solid #e4e9e5; }
+  .entry.is-marked { border-color: #efd2ce; }
+  .entry.is-marked .entry-head { background: #fdf6f5; }
+  .entry.is-marked .entry-body { background: #fdf6f5; opacity: 0.7; }
+  .empty-state { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 12px; color: #9aa59e; text-align: center; }
+  .empty-state p { margin-top: 4px; color: #59665e; font-size: 13px; font-weight: 600; }
+  .empty-state span { color: #758079; font-size: 12px; }
+  .empty-text { color: #758079; font-size: 13px; }
+
+  /* Attachments */
+  .subhead { margin-bottom: 10px; color: #54635a; font-size: 12px; font-weight: 600; }
+  .subhead-spaced { margin-top: 20px; }
+  .thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+  .thumb-grid-spaced { margin-top: 14px; }
+  .thumb { display: flex; min-width: 0; flex-direction: column; overflow: hidden; border: 1px solid #dce4de; border-radius: 6px; background: #fff; }
+  .thumb img { width: 100%; aspect-ratio: 4 / 3; background: #f8faf8; object-fit: contain; }
+  .thumb.is-removed img { opacity: 0.45; }
+  .thumb-name { overflow: hidden; padding: 6px 8px; color: #68766d; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .thumb-action { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 6px; margin-top: auto; border-top: 1px solid #e4e9e5; color: #b42318; font-size: 12px; font-weight: 600; }
+  .thumb-action:hover { background: #fdf4f3; }
+  .thumb-action.is-undo { color: var(--cu-green); }
+  .thumb-action.is-undo:hover { background: #f1f6f2; }
+
+  /* Buttons */
+  .btn-primary { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 28px; border: 1px solid var(--cu-green); border-radius: 6px; background: var(--cu-green); color: #fff; font-size: 14px; font-weight: 600; }
+  .btn-primary:hover:not(:disabled) { border-color: #14532d; background: #14532d; }
+  .btn-primary:disabled { border-color: #a9b6ad; background: #a9b6ad; cursor: not-allowed; }
+  .btn-quiet { display: inline-flex; min-height: 40px; flex-shrink: 0; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid #d1d9d4; border-radius: 6px; background: #fff; color: var(--cu-green); font-size: 12px; font-weight: 600; }
+  .btn-quiet:hover { background: #f5f8f6; }
+  .btn-quiet.is-danger { border-color: #efd2ce; color: #b42318; }
+  .btn-quiet.is-danger:hover { background: #fdf4f3; }
+  .btn-add { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border: 1px dashed #cbd5e1; border-radius: 6px; background: #fff; color: var(--cu-green); font-size: 13px; font-weight: 600; }
+  .btn-add:hover { border-color: var(--cu-green); background: #f0fdf4; }
+  .back-link:focus-visible, .btn-primary:focus-visible, .btn-quiet:focus-visible, .btn-add:focus-visible, .entry-toggle:focus-visible, .thumb-action:focus-visible { outline: 2px solid var(--cu-green); outline-offset: 2px; }
+  .thumb-action:focus-visible { outline-offset: -2px; }
+
+  /* Feedback */
+  .notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid #efd2ce; border-left: 3px solid #b42318; border-radius: 6px; background: #fdf6f5; color: #8f1d14; font-size: 13px; line-height: 1.5; scroll-margin-top: 88px; }
+  .notice p { min-width: 0; overflow-wrap: anywhere; }
+  .page-notice { margin-bottom: 20px; }
+  .cu-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 28px; border-top: 1px solid #e2e8f0; }
+  .action-copy { min-width: 0; }
+  .action-copy span { color: #26362d; font-size: 13px; font-weight: 600; }
+  .action-copy p { margin-top: 3px; color: #68766d; font-size: 12px; line-height: 1.5; }
+
+  @media (min-width: 768px) {
+    .cu-layout { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); }
+    .cu-reference { border-right: 1px solid #e2e8f0; border-bottom: 0; }
+    .other-details-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @container (max-width: 440px) {
+    .cu-form .field-grid, .cu-form .field-grid.cols-3, .reference-person .data-grid { grid-template-columns: minmax(0, 1fr); }
+    .read-only-label { display: none; }
+  }
+  @container (max-width: 320px) {
+    .comparison-values.field-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 639px) {
+    .cu-header { gap: 12px; margin-bottom: 18px; padding-bottom: 18px; }
+    .cu-heading { flex-basis: calc(100% - 100px); }
+    .cu-heading h1 { font-size: 18px; }
+    .heading-meta { flex-basis: 100%; margin-top: 0; }
+    .cu-reference, .cu-form { padding: 16px; }
+    .file-details summary { padding-right: 16px; padding-left: 16px; }
+    .other-details-grid { padding-right: 16px; padding-left: 16px; }
+    .field-grid { grid-template-columns: minmax(0, 1fr); }
+    .entry-body { padding: 12px; }
+    /* 16px keeps iOS from zooming the page when a field is focused */
+    .control { font-size: 16px; }
+    .control-file { font-size: 13px; }
+    .cu-actions { align-items: stretch; flex-direction: column; gap: 12px; padding: 16px; }
+    .cu-actions .btn-primary { width: 100%; }
+  }
+  @media (max-width: 479px) {
+    .data-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .control { transition: none; }
+    .animate-fade-in-up { animation: none; }
   }
 </style>
