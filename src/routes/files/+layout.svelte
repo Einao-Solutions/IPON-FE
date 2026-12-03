@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
-	import Icon from '@iconify/svelte';
+	import ArrowLeft from 'lucide-svelte/icons/arrow-left';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { base } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { fileTypeToString, mapTypeToString } from '../home/components/dashboardutils';
 	import { writable } from 'svelte/store';
 	import AppStatusTag from '$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte';
+	import AppShell from '../home/AppShell.svelte';
 	let previousPage: string = base;
 	let currentPage=writable<URL|undefined>(undefined);
 	let title:string|undefined=undefined;
@@ -22,7 +23,12 @@
 	});
 	$:{
 		if($currentPage) {
+			// The navbar search can change the query while this layout stays mounted.
+			title = undefined;
+			fileType = undefined;
+			showCustomTitle = false;
 			titleType = $currentPage.searchParams.get('titleType') ?? undefined;
+			const searchTerm = $currentPage.searchParams.get('title');
 		//	console.log(titleType)
 			if (titleType == 'specific')
 			{
@@ -30,9 +36,9 @@
 				const num= parseInt(val ?? '0')
 				title =  'All '+fileTypeToString(num)+'s';
 			}
-			if(titleType=='search')
+			if(titleType=='search' || (!titleType && searchTerm))
 			{
-				title =  'results for: '+($currentPage.searchParams.get('title') ?? undefined);
+				title = `Results for “${searchTerm ?? ''}”`;
 			}
 			if(titleType=='custom')
 			{
@@ -52,28 +58,39 @@
 	}
 </script>
 
-<div class="h-screen flex flex-col">
-	<div class="flex m-2 p-2 items-center justify-between">
-		<Button variant="outline" on:click={() =>window.history.back()}>
-			<Icon icon="openmoji:return" width="1.2rem" height="1.2rem" />
-			<p>back</p>
-		</Button>
-		{#if title}
-			<p>{title}</p>
-			{/if}
-		{#if showCustomTitle}
-			<div class="flex items-center">
-				{#if fileType}
-				<p>{fileType}</p>
+<AppShell>
+	<!-- 64px is the navbar height the shell positions the side menu against. -->
+	<div class="min-h-[calc(100dvh-64px)] bg-muted">
+		<div class="mx-auto w-full max-w-[1400px] px-4 pb-10 pt-4 sm:px-6">
+			<header class="mb-5">
+				<Button
+					variant="ghost"
+					size="sm"
+					class="-ml-3 gap-1.5 text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+					on:click={() => window.history.back()}
+				>
+					<ArrowLeft class="h-4 w-4" />
+					Back
+				</Button>
+				<!-- The query string is only readable after navigation, so the row keeps its height until then. -->
+				<div class="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
+					{#if $currentPage}
+						<h1 class="reveal-fade text-2xl font-semibold tracking-tight text-foreground">
+							{title ?? (showCustomTitle && fileType ? fileType : 'Files')}
+						</h1>
+						{#if showCustomTitle}
+							<div class="reveal-fade flex flex-wrap items-center gap-2">
+								<span class="rounded-md bg-background px-1.5 py-1 text-xs font-semibold text-foreground">
+									{mapTypeToString(appType ?? 0)}
+								</span>
+								<AppStatusTag value={appStatus} />
+							</div>
+						{/if}
 					{/if}
-				<div class="m-1 p-1 border rounded-md">{mapTypeToString(appType ?? 0)}</div>
-				<AppStatusTag value="{appStatus}" />
-			</div>
-			{/if}
-		<div></div>
+				</div>
+			</header>
+			<slot />
+		</div>
 	</div>
-	<div class="flex-grow">
-		<slot />
-	</div>
-</div>
+</AppShell>
 

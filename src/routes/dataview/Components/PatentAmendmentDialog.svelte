@@ -148,6 +148,27 @@
       default: return type;
     }
   }
+
+  // Markup expressions cannot carry type annotations, so these lookups live here.
+  function findById(list: any[] | undefined, id: unknown) {
+    return list?.find((item) => item.id === id);
+  }
+
+  function hasId(list: any[], id: unknown): boolean {
+    return list.some((item) => item.id === id);
+  }
+
+  function editedInventorsOf(oldInventors: any[], newInventors: any[]) {
+    return newInventors.filter((n) => n.id && hasId(oldInventors, n.id));
+  }
+
+  function removedInventorsOf(oldInventors: any[], newInventors: any[]) {
+    return oldInventors.filter((o) => !hasId(newInventors, o.id));
+  }
+
+  function addedInventorsOf(oldInventors: any[], newInventors: any[]) {
+    return newInventors.filter((n) => !n.id || !hasId(oldInventors, n.id));
+  }
 </script>
 
 <Dialog.Root bind:open>
@@ -381,7 +402,7 @@
                         <div class="font-semibold text-sm text-gray-700 mb-3">Edited Applicants:</div>
                         <div class="space-y-4">
                           {#each amendmentDetails.changes.newApplicantData.EditedApplicants as editedApplicant, index}
-                            {@const oldApplicant = amendmentDetails.changes.oldApplicants?.find(a => a.id === editedApplicant.id)}
+                            {@const oldApplicant = findById(amendmentDetails.changes.oldApplicants, editedApplicant.id)}
                             <div>
                               <div class="text-sm text-gray-600 mb-2 font-medium">Applicant {index + 1}:</div>
                               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -431,7 +452,7 @@
                         </h3>
                         <div class="space-y-3">
                           {#each amendmentDetails.changes.newApplicantData.RemoveIds as removedId}
-                            {@const removedApplicant = amendmentDetails.changes.oldApplicants?.find(a => a.id === removedId)}
+                            {@const removedApplicant = findById(amendmentDetails.changes.oldApplicants, removedId)}
                             {#if removedApplicant}
                               <div class="p-3 bg-white rounded border text-sm space-y-1">
                                 <div><strong>Name:</strong> {removedApplicant.name}</div>
@@ -476,9 +497,9 @@
                   {#if amendmentDetails.changes.oldInventors && amendmentDetails.changes.newInventors}
                     {@const oldInventors = amendmentDetails.changes.oldInventors}
                     {@const newInventors = amendmentDetails.changes.newInventors}
-                    {@const editedInventors = newInventors.filter(n => n.id && oldInventors.some(o => o.id === n.id))}
-                    {@const removedInventors = oldInventors.filter(o => !newInventors.some(n => n.id === o.id))}
-                    {@const addedInventors = newInventors.filter(n => !n.id || !oldInventors.some(o => o.id === n.id))}
+                    {@const editedInventors = editedInventorsOf(oldInventors, newInventors)}
+                    {@const removedInventors = removedInventorsOf(oldInventors, newInventors)}
+                    {@const addedInventors = addedInventorsOf(oldInventors, newInventors)}
                     
                     <!-- Edited Inventors -->
                     {#if editedInventors.length > 0}
@@ -486,7 +507,7 @@
                         <div class="font-semibold text-sm text-gray-700 mb-3">Edited Inventors:</div>
                         <div class="space-y-4">
                           {#each editedInventors as newInventor, index}
-                            {@const oldInventor = oldInventors.find(o => o.id === newInventor.id)}
+                            {@const oldInventor = findById(oldInventors, newInventor.id)}
                             <div>
                               <div class="text-sm text-gray-600 mb-2 font-medium">Inventor {index + 1}:</div>
                               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

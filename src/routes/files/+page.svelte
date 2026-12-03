@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Icon from "@iconify/svelte";
   import { afterNavigate, goto } from "$app/navigation";
   import { base } from "$app/paths";
   import DataTable from "./DataTable.svelte";
+  import TableSkeleton from "./TableSkeleton.svelte";
   import type { PageServerData } from "../../../.svelte-kit/types/src/routes/$types";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
@@ -25,13 +25,17 @@
   export let dataList: any[] | null = null;
   let count: number = 0;
   let previousPage: string = base;
-  let isLoading = writable<boolean>(false);
+  let isLoading = writable<boolean>(true);
   let currentPage: number = 0;
   let currentUrl = writable<URL>($page.url);
   export const serverData: PageServerData = undefined as any;
   afterNavigate(({ from, to }) => {
     previousPage = from?.url.pathname || previousPage;
-    if (to?.url) {
+    // The navbar search navigates to this same route, which keeps the page
+    // mounted, so the list has to be reloaded for the new query here.
+    if (to?.url && from && from.route.id === to.route.id) {
+      currentUrl.set(to.url);
+      loadData();
     }
   });
   function paginated(startIndex: number, count: number, _currentPage: number) {
@@ -55,7 +59,9 @@
     }
   });
   let showRenew: boolean = false;
+  let latestLoad = 0;
   async function loadData() {
+    const loadId = ++latestLoad;
     isLoading.set(true);
     if (!$currentUrl) return;
     const url = $currentUrl;
@@ -114,6 +120,8 @@
     });
 
     const resp = await result.json();
+    // A newer search started while this one was in flight.
+    if (loadId !== latestLoad) return;
 
     // Handle potential undefined response
     if (!resp || !resp.result) {
@@ -181,25 +189,16 @@
   }
 </script>
 
-<div class="container h-full">
-  {#if $isLoading}
-    <div class=" w-full h-full flex">
-      <Icon
-        class="mx-auto my-auto"
-        icon="line-md:loading-twotone-loop"
-        width="1.2rem"
-        height="1.2rem"
-      />
-    </div>
-  {:else}
-    <div class="container">
-      <DataTable
-        {dataList}
-        showAppStatus={false}
-        showType={true}
-        {count}
-        {showRenew}
-      />
-    </div>
-  {/if}
-</div>
+{#if $isLoading}
+  <div class="overflow-hidden rounded-xl bg-background">
+    <TableSkeleton showToolbar />
+  </div>
+{:else}
+  <DataTable
+    {dataList}
+    showAppStatus={false}
+    showType={true}
+    {count}
+    {showRenew}
+  />
+{/if}
