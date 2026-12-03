@@ -4,6 +4,8 @@ import {
   ApplicationStatuses,
   type DataHistory,
   FilingType,
+  FormApplicationTypes,
+  type PatentData,
   type RevisionsType,
   UserRoles,
   UserTypes,
@@ -567,6 +569,63 @@ export function parseLoggedInUser(cookie: string) {
     user = user.slice(5);
     return JSON.parse(decodeURIComponent(user));
   }
+}
+
+export type RecordalInfo = {
+  party: {
+    name: string;
+    email: string;
+    phone: string;
+    nationality: string;
+    city: string;
+    state: string;
+    address: string;
+  };
+  date: string;
+  status: string;
+};
+
+/**
+ * Details of an approved license or mortgage on a file, read from the matching
+ * post-registration recordal. Returns null when the file has none.
+ */
+export function getApprovedRecordal(
+  data: PatentData | null,
+  applicationType:
+    | FormApplicationTypes.License
+    | FormApplicationTypes.Mortgage,
+  recordalType: string,
+): RecordalInfo | null {
+  const isApproved = data?.applicationHistory?.some(
+    (app) =>
+      app.applicationType === applicationType &&
+      app.currentStatus === ApplicationStatuses.Approved,
+  );
+  // The API returns postRegApplications, but PatentData does not declare it.
+  const recordals: any[] | null | undefined = (data as any)
+    ?.postRegApplications;
+  if (!isApproved || !recordals) return null;
+
+  const recordal = recordals.find((item) => item.recordalType === recordalType);
+  if (!recordal) return null;
+
+  const dateField =
+    applicationType === FormApplicationTypes.License
+      ? "licenseDate"
+      : "mortgageDate";
+  return {
+    party: {
+      name: recordal.name || "",
+      email: recordal.email || "",
+      phone: recordal.phone || "",
+      nationality: recordal.nationality || "",
+      city: recordal.city || "",
+      state: recordal.state || "",
+      address: recordal.address || "",
+    },
+    date: recordal[dateField] || recordal.dateApproved || "",
+    status: "Approved",
+  };
 }
 
 export function mapAttchToString(name: string) {

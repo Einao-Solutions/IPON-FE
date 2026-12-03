@@ -1,148 +1,106 @@
 <script lang="ts">
-  import PatentView from "./PatentView.svelte";
-  import {
-    ApplicationStatuses,
-    baseURL,
-    hasValidCorrespondenceDetails,
-    UserRoles,
-  } from "$lib/helpers";
-  import { Label } from "$lib/components/ui/label";
-  import { Button } from "$lib/components/ui/button";
-  import ApplicationsHistory from "./ApplicationsHistory.svelte";
-  import {
-    getHistoryData,
-    getLetterName as getDocumentTypeName,
-  } from "./datahelpers";
-  import HistorySheet from "../home/components/HistorySheet.svelte";
-  import {
-    fileTypeToString,
-    mapDateToString,
-    mapDateToStringNoDate,
-  } from "../home/components/dashboardutils";
-  import { onMount } from "svelte";
-  import {
-    applicationData,
-    loggedInUser,
-    metaDataInfo,
-    loggedInToken,
-  } from "$lib/store";
-  import { goto } from "$app/navigation";
-  import Icon from "@iconify/svelte";
-  import DesignView from "./DesignView.svelte";
-  import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
+  import ArrowLeft from "lucide-svelte/icons/arrow-left";
+  import ChevronDown from "lucide-svelte/icons/chevron-down";
+  import LoaderCircle from "lucide-svelte/icons/loader-circle";
+  import Printer from "lucide-svelte/icons/printer";
   import { toast } from "svelte-sonner";
-  import AssignmentApplication from "./AssignmentApplication.svelte";
-  import TradeMarkView from "./TradeMarkView.svelte";
+  import { goto } from "$app/navigation";
+  import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
+  import { Button } from "$lib/components/ui/button";
+  import * as Dialog from "$lib/components/ui/dialog";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
   import * as Tabs from "$lib/components/ui/tabs";
-  import * as Card from "$lib/components/ui/card";
-  import * as Table from "$lib/components/ui/table";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Toaster } from "$lib/components/ui/sonner";
-  import DocumentModule from "../home/dashboard/components/DocumentModule.svelte";
-  import { CanUpdateApplication } from "./datahelpers";
-  import OppositionHistory from "./OppositionHistory.svelte";
-  import { ApplicationLetters } from "$lib/helpers";
-  import { authFetch } from "$lib/utils/authFetch";
+  import { mapStatusToString } from "$lib/designutils";
+  import {
+    type ApplicationLetters,
+    ApplicationStatuses,
+    baseURL,
+    FilingType,
+    UserRoles,
+  } from "$lib/helpers";
+  import { applicationData, loggedInToken, loggedInUser } from "$lib/store";
   import { getResumePaymentUrl } from "$lib/utils/applicationPayment";
-  import { openLetter, LETTER_GENERIC_MESSAGE } from "$lib/utils/openLetter";
+  import { authFetch } from "$lib/utils/authFetch";
+  import { LETTER_GENERIC_MESSAGE, openLetter } from "$lib/utils/openLetter";
+  import {
+    fileTypeToString,
+    mapDateToStringNoDate,
+  } from "../home/components/dashboardutils";
+  import DocumentModule from "../home/dashboard/components/DocumentModule.svelte";
+  import ApplicationsHistory from "./ApplicationsHistory.svelte";
+  import DesignView from "./DesignView.svelte";
+  import OppositionHistory from "./OppositionHistory.svelte";
+  import PatentView from "./PatentView.svelte";
+  import TradeMarkView from "./TradeMarkView.svelte";
+
+  // The page sits on the muted app background, so its own buttons are white.
+  const surfaceButton = "bg-background text-foreground hover:bg-background/60";
+  const primaryButton = "bg-green-700 text-white hover:bg-green-800";
+  const tabClass =
+    "rounded-lg px-4 py-2 data-[state=active]:bg-green-800 data-[state=active]:text-white data-[state=active]:shadow-none";
+  const dialogClass = "border-0 sm:rounded-xl";
+
   $: fileData = $applicationData;
-  let historyComponent: any = null;
-  let historyData: Record<string, any> = {};
-  let showStatusHistory = false;
-  let isUser: boolean = false;
+  $: userRoles = $loggedInUser?.userRoles ?? [];
   $: hasDefaultCorrespondence =
     ($loggedInUser as any)?.defaultCorrespondence !== undefined;
   $: rtmNumber = (fileData as any)?.rtmNumber;
+  $: title =
+    fileData?.type === FilingType.Patent
+      ? fileData.titleOfInvention
+      : fileData?.type === FilingType.Design
+        ? fileData.titleOfDesign
+        : fileData?.titleOfTradeMark;
+  $: applications = fileData?.applicationHistory ?? [];
+  $: oppositions = fileData?.oppositions ?? [];
+  $: awaitingNewPayment =
+    applications.find((item) => item.applicationType === 0)?.currentStatus ===
+    ApplicationStatuses.AwaitingPayment;
+  $: canPayForCertificate =
+    fileData?.fileStatus === ApplicationStatuses.AwaitingCertification;
+  $: canChangeOwnership = userRoles.includes(UserRoles.Tech);
+  $: canChangeFileStatus = userRoles.includes(UserRoles.SuperAdmin);
 
-  let showAllDates: boolean = false;
-  applicationData.subscribe((data) => {
-    if (data !== null && data.id !== "asfasdf") {
-      fileData = data;
+  async function newApplicationPayment() {
+    try {
+      const application = applications.find(
+        (item) =>
+          item.applicationType === 0 &&
+          item.currentStatus === ApplicationStatuses.AwaitingPayment,
+      );
+      if (!application || !fileData)
+        throw new Error("No pending application payment was found.");
+      await goto(
+        getResumePaymentUrl({
+          id: application.id,
+          status: application.currentStatus,
+          paymentId: application.paymentId,
+          applicationType: application.applicationType,
+          fileId: fileData.id,
+        }),
+      );
+    } catch (error) {
+      console.error("Failed to resume new application payment", error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not start payment. Please try again.",
+      );
     }
-  });
-  async function ViewHistory() {
-    if (historyComponent === null) {
-      historyComponent = (
-        await import("../home/components/HistorySheet.svelte")
-      ).default;
-    }
-    historyData = getHistoryData(null);
-    const handleClose = () => {
-      showStatusHistory = false;
-      historyData = {};
-    };
-    historyData = { ...historyData, onclose: handleClose, isVisible: true };
-    showStatusHistory = true;
-  }
-  onMount(() => {
-    isUser = true;
-    // isUser = $loggedInUser?.userRoles.includes(UserRoles.Agent)
-  });
-  let showAssignForm = false;
-  let assignForm: any = undefined;
-  let assignData = {};
-  function showAssignmentButton() {
-    // patent or trademark
-    if (fileData?.type === 0 || fileData?.type === 2) {
-      if (fileData?.fileStatus !== 2) {
-        return true;
-      }
-      return false;
-    }
-    return false;
-  }
-  async function assignApplication() {
-    // patents and trademarks
-    if (!assignForm) {
-      assignForm = (
-        await import("../home/dashboard/components/AssignForm.svelte")
-      ).default;
-      let closed = () => (showAssignForm = false);
-      let applicantName =
-        (fileData?.applicants?.length ?? 0) > 1
-          ? fileData!.applicants![0].name + " et al."
-          : (fileData?.applicants?.[0]?.name ?? "");
-      let applicantEmail = fileData?.applicants?.[0]?.email;
-      let applicantCountry = fileData?.applicants?.[0]?.country;
-      let applicantNumber = fileData?.applicants?.[0]?.phone;
-      let applicantAddress = fileData?.applicants?.[0]?.address;
-      let fileTitle =
-        fileData?.type == 0
-          ? fileData.titleOfInvention
-          : fileData?.type == 1
-            ? fileData.titleOfDesign
-            : fileData?.titleOfTradeMark;
-      assignData = {
-        closed: closed,
-        requiredData: {
-          fileId: fileData?.id,
-          fileType: fileData?.type,
-          applicant: applicantName,
-          applicantEmail: applicantEmail,
-          applicantCountry: applicantCountry,
-          applicantAddress: applicantAddress,
-          applicantNumber: applicantNumber,
-          fileNumber: fileData?.fileId,
-          fileTitle: fileTitle,
-        },
-      };
-    }
-    showAssignForm = true;
   }
 
+  // Ownership
+  let ownershipForm: any = null;
   let ownershipData = {};
   let showOwnership = false;
-  let ownershipForm: any = undefined;
+
   async function showOwnershipForm() {
     if (!ownershipForm) {
-      ownershipForm = (
-        await import("../dataview/Components/OwnershipForm.svelte")
-      ).default;
+      ownershipForm = (await import("./Components/OwnershipForm.svelte"))
+        .default;
     }
-    let closed = () => (showOwnership = false);
     ownershipData = {
-      closed: closed,
+      closed: () => (showOwnership = false),
       requiredData: {
         fileId: fileData?.id,
         oldCorrespondence: fileData?.correspondence,
@@ -151,150 +109,42 @@
     };
     showOwnership = true;
   }
-  let showUpdateStatusForm = false;
 
-  function getExpiryData() {
-    if (fileData == null) {
-      return [];
-    }
-    var allDates =
-      fileData.applicationHistory
-        ?.filter((x) => x.applicationType === 1 || x.applicationType === 0)
-        .map((e) => ({
-          expiryDate: e.expiryDate,
-          currentStatus: e.currentStatus,
-          licenseType: (e as any).licenseType,
-        })) ?? [];
-    const mappedDates = allDates.map((e) => ({
-      currentStatus: e.currentStatus,
-      licenseType: e.licenseType,
-      start:
-        e.expiryDate !== null
-          ? new Date(
-              new Date(e.expiryDate).getFullYear() -
-                (fileData!.type == 0 ? 1 : fileData!.type == 1 ? 5 : 7),
-              new Date(e.expiryDate).getMonth(),
-              new Date(e.expiryDate).getDate(),
-            ).toLocaleString("default", {
-              month: "short",
-              year: "numeric",
-              day: "numeric",
-            })
-          : "pending",
-      end:
-        e.expiryDate !== null
-          ? new Date(e.expiryDate).toLocaleString("default", {
-              month: "short",
-              year: "numeric",
-              day: "numeric",
-            })
-          : "pending",
-    }));
-    return mappedDates;
-  }
-
-  // function getExpiryData() {
-  // 	const values = fileData.applicationHistory
-  // 		.filter((x) => [0, 1].includes(x.applicationType))
-  // 		.map((x) => ({
-  // 			expiryDate: x.expiryDate,
-  // 			licenseType: x.licenseType,
-  // 			status: x.currentStatus
-  // 		}));
-  // 	return values;
-  // }
-
+  // Missing correspondence details
   let showCorrespondenceRequest = false;
+  let updatingCorrespondence: "this" | "all" | null = null;
 
-  function renewApplication() {
-    if (hasValidCorrespondenceDetails(fileData?.correspondence ?? undefined)) {
-      const currentStatus = fileData?.fileStatus;
-      if (currentStatus === ApplicationStatuses.AwaitingPayment) {
-        toast.info("cannot renew an application currently under review", {
-          position: "top-right",
-        });
-      } else {
-        goto("/payment?type=renewal");
-      }
-    } else {
-      showCorrespondenceRequest = true;
-    }
-  }
-
-  async function newApplicationPayment() {
+  async function updateCorrespondence(scope: "this" | "all") {
+    updatingCorrespondence = scope;
+    const query =
+      scope === "this"
+        ? `UpdateCorThis?id=${fileData?.id}&userId=${$loggedInUser?.creatorId}`
+        : `UpdateCorAll?id=${fileData?.id}&userId=${$loggedInUser?.creatorId}&creatorAccount=${fileData?.creatorAccount}`;
     try {
-      const application = fileData?.applicationHistory?.find(
-        (item) => item.applicationType === 0 && item.currentStatus === ApplicationStatuses.AwaitingPayment,
-      );
-      if (!application || !fileData) throw new Error("No pending application payment was found.");
-      await goto(getResumePaymentUrl({
-        id: application.id,
-        status: application.currentStatus,
-        paymentId: application.paymentId,
-        applicationType: application.applicationType,
-        fileId: fileData.id,
-      }));
-    } catch (error) {
-      console.error("Failed to resume new application payment", error);
-      toast.error(error instanceof Error ? error.message : "Could not start payment. Please try again.");
-    }
-  }
-
-  let missingInfoUpdate = false;
-  async function updateForThis() {
-    missingInfoUpdate = true;
-    const response = await authFetch(
-      `${baseURL}/api/files/UpdateCorThis?id=${fileData?.id}&userId=${$loggedInUser?.creatorId}`,
-      {
+      const response = await authFetch(`${baseURL}/api/files/${query}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      },
-    );
-    if (response.ok) {
-      toast.success("successfully updated the correspondence information", {
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!response.ok) throw new Error("Correspondence update failed");
+      applicationData.set(await response.json());
+      toast.success("Successfully updated the correspondence information", {
         position: "top-right",
       });
-      const update = await response.json();
-      applicationData.set(update);
-    } else {
+    } catch (error) {
+      console.error("Failed to update correspondence", error);
       toast.error("Failed to update the correspondence information", {
         position: "top-right",
       });
+    } finally {
+      showCorrespondenceRequest = false;
+      updatingCorrespondence = null;
     }
-    showCorrespondenceRequest = false;
-    missingInfoUpdate = false;
-  }
-  async function updateForAll() {
-    missingInfoUpdate = true;
-    const response = await authFetch(
-      `${baseURL}/api/files/UpdateCorAll?id=${fileData?.id}&userId=${$loggedInUser?.creatorId}&creatorAccount=${fileData?.creatorAccount}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      },
-    );
-    if (response.ok) {
-      toast.success("successfully updated the correspondence information", {
-        position: "top-right",
-      });
-      const update = await response.json();
-      applicationData.set(update);
-    } else {
-      toast.error("failed to update the correspondence information", {
-        position: "top-right",
-      });
-    }
-    showCorrespondenceRequest = false;
-    missingInfoUpdate = false;
   }
 
+  // Certificate payment
   let showCertificate = false;
-  async function ShowCertificatePayment() {
-    showCertificate = true;
+
+  async function payForCertificate() {
     const history0 = fileData?.applicationHistory?.[0];
     if (!history0) {
       toast.error("No application history available for certificate payment", {
@@ -302,48 +152,39 @@
       });
       return;
     }
-    if (history0.certificatePaymentId !== null) {
-      let response = await authFetch(
-        `${baseURL}/api/files/CertificatePayment?id=${fileData?.fileId}`,
-      );
-      if (response.ok) {
-        let result = await response.json();
+    showCertificate = true;
+    try {
+      if (history0.certificatePaymentId !== null) {
+        const response = await authFetch(
+          `${baseURL}/api/files/CertificatePayment?id=${fileData?.fileId}`,
+        );
+        if (!response.ok) throw new Error("Certificate payment request failed");
+        const result = await response.json();
         sessionStorage.setItem("fileId", result.fileId);
         sessionStorage.setItem("name", result.name);
         sessionStorage.setItem("rrr", result.rrr);
-        goto(
+        await goto(
           `/payment?type=tradecertificate&amount=${result.total}&paymentId=${result.rrr}&fileId=${result.fileId}&name=${result.name}`,
         );
-      }
-    } else {
-      const rrr = history0.certificatePaymentId;
-      let amount = 0;
-      if (rrr) {
-        const response = await authFetch(
-          `${baseURL}/api/payments/check?id=${rrr}`,
+      } else {
+        // certificatePaymentId is null here, so there is no RRR to look up an amount for.
+        await goto(
+          `/payment?type=tradecertificate&amount=0&paymentId=${history0.certificatePaymentId}&fileId=${fileData?.id}&title=${fileData?.titleOfTradeMark}`,
         );
-        if (response.ok) {
-          const result = await response.json();
-          amount = result?.amount;
-        }
       }
-      goto(
-        `/payment?type=tradecertificate&amount=${amount}&paymentId=${rrr}&fileId=${fileData?.id}&title=${fileData?.titleOfTradeMark}`,
+    } catch (error) {
+      console.error("Failed to start certificate payment", error);
+      showCertificate = false;
+      toast.error(
+        "Could not start the certificate payment. Please try again.",
+        {
+          position: "top-right",
+        },
       );
     }
   }
 
-  function showNewPayment() {
-    const app = fileData?.applicationHistory?.find(
-      (x) => x.applicationType === 0,
-    );
-    return app?.currentStatus === 2;
-  }
-
-  function viewMetadata() {
-    metaDataInfo.set(fileData);
-    goto(`/metadata?fileId=${fileData?.id}&applicationId=NONE&type=file`);
-  }
+  // Print documents
   let showGetDocumentsDialog = false;
   let getDocFileNumber = "";
   let getDocPaymentId = "";
@@ -351,23 +192,7 @@
   let getDocError: string | null = null;
   let getDocResult: any = null;
   let documents: any[] = [];
-  let appId: string = "";
-
-  function getLetterName(doc: any) {
-    // First try to use the provided name
-    if (doc.name) {
-      return doc.name;
-    }
-
-    // If no name provided, try to map document type to name
-    if (doc.documentType || doc.letterType || doc.type) {
-      const documentTypeId = doc.documentType || doc.letterType || doc.type;
-      return getDocumentTypeName(documentTypeId);
-    }
-
-    // Final fallback
-    return "Unknown Document";
-  }
+  let appId = "";
 
   async function generateLetter(
     fileId: string,
@@ -419,433 +244,390 @@
     getDocResult = null;
     documents = [];
   }
-  let showStatusUpdateForm: boolean = false;
-  interface StatusChange {
-    newStatus: string | ApplicationStatuses | null;
-    userId: string;
-    fileId: string | null;
-    reason: string;
-    attachment: File | null;
+
+  // Change file status
+  const statusNames = Object.keys(ApplicationStatuses).filter((key) =>
+    isNaN(Number(key)),
+  );
+  let showStatusForm = false;
+  let statusStep: "form" | "confirm" | "done" = "form";
+  let newStatus: string | null = null;
+  let statusReason = "";
+  let isChangingStatus = false;
+
+  function statusLabel(name: string | null): string {
+    if (!name) return "";
+    const value = ApplicationStatuses[name as keyof typeof ApplicationStatuses];
+    return mapStatusToString(value) || name;
   }
 
-  let statusUpdate: StatusChange = {
-    newStatus: null,
-    userId: "",
-    fileId: "",
-    reason: "",
-    attachment: null,
-  };
-  let step = 0; // 0: form, 1: confirm, 2: success
-  let isLoading = false;
+  function resetStatusForm() {
+    statusStep = "form";
+    newStatus = null;
+    statusReason = "";
+  }
 
-  async function confirmChange() {
-    isLoading = true;
-    statusUpdate.userId = $loggedInUser?.id ?? "";
-    statusUpdate.fileId = fileData?.fileId ?? null;
-
+  async function confirmStatusChange() {
+    isChangingStatus = true;
     try {
-      await changeFileStatus(statusUpdate);
-      step = 2;
-    } catch (err) {
-      console.error(err);
+      const result = await fetch(`${baseURL}/api/admin/ChangeStatus`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${$loggedInToken}`,
+        },
+        body: JSON.stringify({
+          newStatus,
+          userId: $loggedInUser?.id,
+          fileId: fileData?.fileId,
+          reason: statusReason,
+          attachment: null,
+        }),
+      });
+      if (!result.ok) throw new Error("Status change failed");
+      toast.success("Status changed successfully", { position: "top-right" });
+      statusStep = "done";
+    } catch (error) {
+      console.error("Failed to change file status", error);
+      toast.error("Failed to change status", { position: "top-right" });
     } finally {
-      isLoading = false;
+      isChangingStatus = false;
     }
-  }
-
-  async function changeFileStatus(app: StatusChange) {
-    const result = await fetch(`${baseURL}/api/admin/ChangeStatus`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${$loggedInToken}`,
-      },
-      body: JSON.stringify({
-        newStatus: statusUpdate.newStatus,
-        userId: $loggedInUser?.id,
-        fileId: fileData?.fileId,
-        reason: statusUpdate.reason,
-        attachment: statusUpdate.attachment, // Handle file attachment if needed
-      }),
-    });
-    if (result.ok) {
-      const data = await result.json();
-      window.alert("Status Changed Successfully!");
-      toast.success("Status Changed Successfully", {
-        position: "top-right",
-      });
-    } else {
-      toast.error("Failed to Change Status", {
-        position: "top-right",
-      });
-      throw new Error("Verification failed");
-    }
-  }
-  function resetDialog() {
-    showUpdateStatusForm = false;
-    step = 0;
-    statusUpdate.newStatus = null;
-    statusUpdate.reason = "";
   }
 </script>
-
-<Toaster />
-{#if showStatusHistory}
-  <svelte:component this={historyComponent} {...historyData} />
-{/if}
-
-{#if showAssignForm}
-  <svelte:component this={assignForm} {...assignData} />
-{/if}
 
 {#if showOwnership}
   <svelte:component this={ownershipForm} {...ownershipData} />
 {/if}
 
 <Dialog.Root bind:open={showCorrespondenceRequest}>
-  <Dialog.Content>
-    <Dialog.Header>Missing Information</Dialog.Header>
-    {#if !hasDefaultCorrespondence}
-      <p>
-        This application has some details missing in the correspondence section,
-        Please update your default correspondence in the profile section.
-      </p>
-    {:else}
-      <p>
-        This application has some details missing in the correspondence section,
-        this information is needed for payment generation and validation. Should
-        your default correspondence be used for this application only, or for
-        all your applications with missing or incomplete correspondence
-        sections. The default correspondence section can be found in the profile
-      </p>
-      <div class="flex flex-col space-y-2">
+  <Dialog.Content class={dialogClass}>
+    <Dialog.Header>
+      <Dialog.Title>Missing information</Dialog.Title>
+      <Dialog.Description>
+        {#if hasDefaultCorrespondence}
+          This application has some details missing in the correspondence
+          section. They are needed to generate and validate payments. Your
+          default correspondence, set in your profile, can fill them in for this
+          application only or for all your applications with missing details.
+        {:else}
+          This application has some details missing in the correspondence
+          section. Please update your default correspondence in the profile
+          section.
+        {/if}
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if hasDefaultCorrespondence}
+      <div class="flex flex-col gap-2">
         <Button
-          disabled={missingInfoUpdate}
-          variant="destructive"
-          on:click={() => (showCorrespondenceRequest = false)}>Cancel</Button
+          class={primaryButton}
+          disabled={updatingCorrespondence !== null}
+          on:click={() => updateCorrespondence("this")}
         >
-        <Button disabled={missingInfoUpdate} on:click={() => updateForThis()}>
-          <Icon
-            class={missingInfoUpdate ? "" : "hidden"}
-            icon="line-md:loading-loop"
-            width="1.2rem"
-            height="1.2rem"
-          />
-          Update for this application only</Button
+          {#if updatingCorrespondence === "this"}
+            <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
+          {/if}
+          Update for this application only
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={updatingCorrespondence !== null}
+          on:click={() => updateCorrespondence("all")}
         >
-        <Button disabled={missingInfoUpdate} on:click={() => updateForAll()}>
-          <Icon
-            class={missingInfoUpdate ? "" : "hidden"}
-            icon="line-md:loading-loop"
-            width="1.2rem"
-            height="1.2rem"
-          />
-          Update for all applications with missing details</Button
+          {#if updatingCorrespondence === "all"}
+            <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
+          {/if}
+          Update for all applications with missing details
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={updatingCorrespondence !== null}
+          on:click={() => (showCorrespondenceRequest = false)}
         >
+          Cancel
+        </Button>
       </div>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
 <Dialog.Root bind:open={showCertificate}>
-  <Dialog.Content class="h-3/4">
+  <Dialog.Content class={dialogClass}>
     <Dialog.Header>
       <Dialog.Title>Certificate payment</Dialog.Title>
       <Dialog.Description>Generating payment information</Dialog.Description>
     </Dialog.Header>
-    <div class="items-center justify-center flex h-screen">
-      <Icon icon="line-md:loading-loop" width="1.2rem" height="1.2rem" />
+    <div class="flex justify-center py-10" role="status" aria-label="Loading">
+      <LoaderCircle class="h-6 w-6 text-green-700 motion-safe:animate-spin" />
     </div>
   </Dialog.Content>
 </Dialog.Root>
-<Dialog.Root bind:open={showAllDates}>
-  <Dialog.Content>
+
+<Dialog.Root
+  bind:open={showStatusForm}
+  onOpenChange={(isOpen) => {
+    if (!isOpen) resetStatusForm();
+  }}
+>
+  <Dialog.Content class={dialogClass}>
     <Dialog.Header>
-      <Dialog.Title>All Renewal Dates</Dialog.Title>
-      <Dialog.Description>Table of Application History</Dialog.Description>
+      <Dialog.Title>Change file status</Dialog.Title>
+      <Dialog.Description>
+        Select a new status and provide a reason
+      </Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-3">
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Cell>s/n</Table.Cell>
-            <Table.Cell>Type</Table.Cell>
-            <Table.Cell>Status</Table.Cell>
-            <Table.Cell>Period of activity</Table.Cell>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each getExpiryData() as data, i}
-            <Table.Row>
-              <Table.Cell>{i + 1}</Table.Cell>
-              <Table.Cell>{data.licenseType ?? "Fresh"}</Table.Cell>
-              <Table.Cell
-                ><AppStatusTag
-                  value={data.currentStatus ?? undefined}
-                /></Table.Cell
-              >
-              <Table.Cell>{data.start} - {data.end}</Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
-<Dialog.Root bind:open={showUpdateStatusForm}>
-  <Dialog.Content class="max-w-lg p-6 rounded-lg bg-white shadow-lg">
-    <Dialog.Title class="text-lg font-semibold">
-      Change File Status
-    </Dialog.Title>
-    <Dialog.Description class="text-sm text-gray-600 mb-4">
-      Select a new status and provide a reason
-    </Dialog.Description>
 
-    <!-- STEP 1 -->
-    {#if step === 0}
-      <div class="flex flex-col gap-4">
-        <!-- svelte-ignore a11y-label-has-associated-control -->
-        <label class="font-medium">New Status</label>
-
-        <div class="grid grid-cols-2 gap-3">
-          {#each Object.keys(ApplicationStatuses).filter( (x) => isNaN(parseInt(x)), ) as status}
-            <button
-              type="button"
-              class="border p-2 rounded cursor-pointer {String(
-                statusUpdate.newStatus,
-              ) === status
-                ? 'bg-green-200'
-                : ''}"
-              aria-pressed={String(statusUpdate.newStatus) === status}
-              on:click={() => (statusUpdate.newStatus = status)}
-            >
-              {status}
-            </button>
-          {/each}
-        </div>
-
-        <!-- svelte-ignore a11y-label-has-associated-control -->
-        <label class="font-medium">Reason</label>
-        <textarea
-          class="border rounded p-2 w-full h-28"
-          placeholder="Enter reason..."
-          bind:value={statusUpdate.reason}
-        ></textarea>
-      </div>
-
-      <div class="flex justify-end gap-2 mt-4">
-        <Button variant="outline" on:click={resetDialog}>Cancel</Button>
-        <Button on:click={() => (step = 1)}>Next</Button>
-      </div>
-    {/if}
-
-    <!-- STEP 2: Confirm -->
-    {#if step === 1}
-      <div class="flex flex-col gap-4">
-        <p>
-          Are you sure you want to change the status to:
-          <span class="border rounded p-2 ml-2">{statusUpdate.newStatus}</span>?
-        </p>
-
-        <div class="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            disabled={isLoading}
-            on:click={() => (step = 0)}
+    {#if statusStep === "form"}
+      <div class="space-y-4">
+        <div class="space-y-2">
+          <p class="text-sm font-medium text-foreground" id="new-status-label">
+            New status
+          </p>
+          <div
+            class="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto"
+            role="group"
+            aria-labelledby="new-status-label"
           >
-            Back
-          </Button>
-          <Button disabled={isLoading} on:click={confirmChange}>
-            <Icon
-              icon="eos-icons:bubble-loading"
-              width="1.2rem"
-              height="1.2rem"
-              class={isLoading ? "" : "hidden"}
-            />
-            Confirm
-          </Button>
+            {#each statusNames as status}
+              <button
+                type="button"
+                class="rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-green-700/40 {newStatus ===
+                status
+                  ? 'bg-green-800 text-white'
+                  : 'bg-muted text-foreground hover:bg-foreground/10'}"
+                aria-pressed={newStatus === status}
+                on:click={() => (newStatus = status)}
+              >
+                {statusLabel(status)}
+              </button>
+            {/each}
+          </div>
+        </div>
+        <div class="space-y-2">
+          <label
+            class="text-sm font-medium text-foreground"
+            for="file-status-reason"
+          >
+            Reason
+          </label>
+          <textarea
+            id="file-status-reason"
+            class="h-28 w-full resize-none rounded-lg border-0 bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40"
+            placeholder="Enter reason..."
+            bind:value={statusReason}
+          ></textarea>
         </div>
       </div>
-    {/if}
-
-    <!-- STEP 3: Success -->
-    {#if step === 2}
-      <div class="flex flex-col items-center justify-center gap-4">
-        <p class="text-green-600 font-semibold">Status Updated Successfully!</p>
-        <Button on:click={resetDialog}>OK</Button>
-      </div>
+      <Dialog.Footer class="gap-2 sm:space-x-0">
+        <Button variant="ghost" on:click={() => (showStatusForm = false)}>
+          Cancel
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={!newStatus || !statusReason.trim()}
+          on:click={() => (statusStep = "confirm")}
+        >
+          Next
+        </Button>
+      </Dialog.Footer>
+    {:else if statusStep === "confirm"}
+      <p class="text-sm text-foreground">
+        Are you sure you want to change the status to
+        <span class="rounded-md bg-muted px-1.5 py-1 text-xs font-semibold">
+          {statusLabel(newStatus)}
+        </span>
+        ?
+      </p>
+      <Dialog.Footer class="gap-2 sm:space-x-0">
+        <Button
+          variant="ghost"
+          disabled={isChangingStatus}
+          on:click={() => (statusStep = "form")}
+        >
+          Back
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={isChangingStatus}
+          on:click={confirmStatusChange}
+        >
+          {#if isChangingStatus}
+            <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
+          {/if}
+          Confirm
+        </Button>
+      </Dialog.Footer>
+    {:else}
+      <p class="text-sm font-medium text-green-800">
+        Status updated successfully.
+      </p>
+      <Dialog.Footer>
+        <Button class={primaryButton} on:click={() => (showStatusForm = false)}>
+          Done
+        </Button>
+      </Dialog.Footer>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
 
-{#if fileData !== null}
-  <div class="px-1.5 py-1.5 gap-4">
-    <div class="flex space-x-5 mb-2">
-      <Button variant="outline" on:click={() => window.history.back()}>
-        <Icon icon="openmoji:return" width="1.2rem" height="1.2rem" />
-        <p>back</p>
-      </Button>
-      <Button variant="outline" on:click={() => goto("/home/dashboard")}>
-        <Icon icon="ic:sharp-home" width="1.2rem" height="1.2rem" />
-        <p>Home</p></Button
-      >
-    </div>
-    <Card.Root>
-      <div class="flex justify-between p-4">
-        <Card.Title class="col-span-1 col-start-1"
-          >Filing Information</Card.Title
-        >
-        <Card.Title class="col-end-1 col-span-1">{fileData.fileId}</Card.Title>
-      </div>
-      <Card.Content class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div>
-          <Label for="type" class="font-bold">File Type</Label>
-          <p id="name">{fileTypeToString(fileData.type ?? 0)}</p>
-        </div>
-        <!-- <div class="w-fit flex-col flex space-y-2">
-          <Label for="type" class="font-bold">Renewal Date</Label>
-          <Button on:click={() => (showAllDates = true)}>Show All Dates</Button>
-        </div> -->
-        <div>
-          <Label for="type" class="font-bold">File Status</Label>
+<DocumentModule
+  bind:showDialog={showGetDocumentsDialog}
+  bind:getDocFileNumber
+  bind:getDocPaymentId
+  bind:getDocLoading
+  bind:getDocError
+  bind:getDocResult
+  bind:documents
+  bind:appId
+  {generateLetter}
+  {getDocuments}
+  onClose={resetGetDocumentsDialog}
+/>
+
+{#if fileData}
+  <header class="mb-5">
+    <Button
+      variant="ghost"
+      size="sm"
+      class="-ml-3 gap-1.5 text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+      on:click={() => window.history.back()}
+    >
+      <ArrowLeft class="h-4 w-4" />
+      Back
+    </Button>
+
+    <div
+      class="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-4"
+    >
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class="rounded-md bg-background px-1.5 py-1 text-xs font-semibold text-foreground"
+          >
+            {fileTypeToString(fileData.type ?? 0)}
+          </span>
           <AppStatusTag value={fileData.fileStatus ?? undefined} />
         </div>
-        {#if rtmNumber}
-          <div>
-            <Label for="type" class="font-bold">RTM</Label>
-            <p>{rtmNumber}</p>
-          </div>
-        {/if}
-        <div>
-          <Label for="type" class="font-bold">Filing Date</Label>
-          <p id="name">
-            {mapDateToStringNoDate(
-              String(fileData.filingDate ?? fileData.dateCreated ?? ""),
-            )}
-          </p>
-        </div>
-        <Button
-          on:click={() => newApplicationPayment()}
-          class="{showNewPayment() ? '' : 'hidden'} w-fit">Make Payment</Button
+        <h1
+          class="mt-3 break-words text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
         >
-        <div>
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              <Button>More Actions</Button>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content>
-              <DropdownMenu.Group>
-                <!-- {#if fileData.type === 0}
-									<DropdownMenu.Item
-										class={isUser ? '' : 'hidden'}
-										on:click={async () => await renewApplication()}
-										>Renew Application</DropdownMenu.Item
-									>
-								{/if} -->
-                {#if fileData.fileStatus === ApplicationStatuses.AwaitingCertification}
-                  <DropdownMenu.Item
-                    on:click={async () => ShowCertificatePayment()}
-                    >Pay for certificate</DropdownMenu.Item
-                  >
-                {/if}
-              </DropdownMenu.Group>
-              <!-- {#if showAssignmentButton()}
-								<DropdownMenu.Item on:click={async ()=>await assignApplication()} >
-									Assign Application
-								</DropdownMenu.Item>
-								{/if} -->
-              {#if $loggedInUser?.userRoles.includes(UserRoles.Tech)}
-                <DropdownMenu.Item
-                  on:click={async () => await showOwnershipForm()}
-                >
-                  Change Ownership
-                </DropdownMenu.Item>
-              {/if}
-              {#if $loggedInUser?.userRoles.includes(UserRoles.SuperAdmin || UserRoles.TrademarkRegistrar || UserRoles.PatentDesignRegistrar)}
-                <DropdownMenu.Item
-                  on:click={() => (showStatusUpdateForm = true)}
-                >
-                  Change File Status
-                </DropdownMenu.Item>
-              {/if}
+          {fileData.fileId}
+        </h1>
+        {#if title}
+          <p
+            class="mt-1.5 line-clamp-2 max-w-3xl text-base font-semibold text-foreground"
+          >
+            {title}
+          </p>
+        {/if}
+        <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          <div class="flex gap-1.5">
+            <dt class="text-muted-foreground">Filing Date:</dt>
+            <dd class="font-medium text-foreground">
+              {mapDateToStringNoDate(
+                fileData.filingDate ?? fileData.dateCreated,
+              )}
+            </dd>
+          </div>
+          {#if rtmNumber}
+            <div class="flex gap-1.5">
+              <dt class="text-foreground">RTM:</dt>
+              <dd class="font-bold text-foreground">{rtmNumber}</dd>
+            </div>
+          {/if}
+        </dl>
+      </div>
 
-              <!-- {#if $loggedInUser?.userRoles?.includes(UserRoles.Tech) }
-								<DropdownMenu.Item on:click={()=>viewMetadata()} >Metadata</DropdownMenu.Item>
-							{/if}
-							{#if $loggedInUser?.userRoles?.includes(UserRoles.Tech) }
-								<DropdownMenu.Item on:click={()=>ViewHistory()} >Update Record</DropdownMenu.Item>
-							{/if} -->
+      <div class="flex flex-wrap items-center gap-2">
+        {#if awaitingNewPayment}
+          <Button
+            size="sm"
+            class={primaryButton}
+            on:click={newApplicationPayment}
+          >
+            Make payment
+          </Button>
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          class={surfaceButton}
+          on:click={() => {
+            getDocFileNumber = fileData?.fileId ?? "";
+            showGetDocumentsDialog = true;
+          }}
+        >
+          <Printer class="mr-2 h-4 w-4" />
+          Print documents
+        </Button>
+        {#if canPayForCertificate || canChangeOwnership || canChangeFileStatus}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild let:builder>
+              <Button
+                builders={[builder]}
+                variant="ghost"
+                size="sm"
+                class={surfaceButton}
+              >
+                More actions
+                <ChevronDown class="ml-2 h-4 w-4" />
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="border-0 shadow-lg">
+              {#if canPayForCertificate}
+                <DropdownMenu.Item on:click={payForCertificate}>
+                  Pay for certificate
+                </DropdownMenu.Item>
+              {/if}
+              {#if canChangeOwnership}
+                <DropdownMenu.Item on:click={showOwnershipForm}>
+                  Change ownership
+                </DropdownMenu.Item>
+              {/if}
+              {#if canChangeFileStatus}
+                <DropdownMenu.Item on:click={() => (showStatusForm = true)}>
+                  Change file status
+                </DropdownMenu.Item>
+              {/if}
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-        </div>
-        <div>
-          <Button
-            on:click={() => {
-              getDocFileNumber = fileData?.fileId ?? "";
-              showGetDocumentsDialog = true;
-            }}>Print Documents</Button
-          >
-        </div>
-      </Card.Content>
-      <DocumentModule
-        bind:showDialog={showGetDocumentsDialog}
-        bind:getDocFileNumber
-        bind:getDocPaymentId
-        bind:getDocLoading
-        bind:getDocError
-        bind:getDocResult
-        bind:documents
-        bind:appId
-        {generateLetter}
-        {getDocuments}
-        onClose={resetGetDocumentsDialog}
-      />
-    </Card.Root>
-  </div>
-  <Tabs.Root value="data" class="w-full">
-    <Tabs.List class="grid w-full grid-cols-[repeat(auto-fit,minmax(0,1fr))]">
-      <Tabs.Trigger value="data">Data View</Tabs.Trigger>
-      <Tabs.Trigger value="applications">Application History</Tabs.Trigger>
+        {/if}
+      </div>
+    </div>
+  </header>
 
-      {#if fileData.oppositions && fileData.oppositions.length > 0}
-        <Tabs.Trigger value="oppositions">Oppositions</Tabs.Trigger>
-      {/if}
-    </Tabs.List>
-    <Tabs.Content value="data">
-      {#if fileData.type === 0}
+  <Tabs.Root value="data">
+    <div class="overflow-x-auto">
+      <Tabs.List class="h-auto gap-1 rounded-xl bg-background p-1">
+        <Tabs.Trigger value="data" class={tabClass}>Data View</Tabs.Trigger>
+        <Tabs.Trigger value="applications" class={tabClass}>
+          Application History
+        </Tabs.Trigger>
+        {#if oppositions.length > 0}
+          <Tabs.Trigger value="oppositions" class={tabClass}>
+            Oppositions
+          </Tabs.Trigger>
+        {/if}
+      </Tabs.List>
+    </div>
+    <Tabs.Content value="data" class="mt-4">
+      {#if fileData.type === FilingType.Patent}
         <PatentView />
-      {:else if fileData.type === 1}
+      {:else if fileData.type === FilingType.Design}
         <DesignView />
-      {:else if fileData.type === 2}
+      {:else if fileData.type === FilingType.Trademark}
         <TradeMarkView />
       {/if}
     </Tabs.Content>
-    <Tabs.Content value="applications">
+    <Tabs.Content value="applications" class="mt-4">
       <ApplicationsHistory
-        allApplications={fileData.applicationHistory ?? []}
+        allApplications={applications}
         {fileData}
         showMissingDetailsForm={() => (showCorrespondenceRequest = true)}
       />
     </Tabs.Content>
-
-    <Tabs.Content value="oppositions">
-      <OppositionHistory
-        allOppositions={fileData.oppositions ?? []}
-        {fileData}
-        showMissingDetailsForm={() => (showCorrespondenceRequest = true)}
-      />
+    <Tabs.Content value="oppositions" class="mt-4">
+      <OppositionHistory allOppositions={oppositions} {fileData} />
     </Tabs.Content>
-    <!-- <Tabs.Content value="assignment">
-			{#if fileData.applicationHistory.find(x=>x.applicationType===5)}
-				<AssignmentApplication allApplications="{fileData.applicationHistory.filter(x=>x.applicationType===5)}" {fileData}
-															 isAdmin={$loggedInUser?.userRoles?.includes(UserRoles.Tech)}
-				/>
-				{:else }
-			<div class="h-full w-full items-center justify-between mt-20">
-				<p class="justify-center flex">Assignment Applications</p>
-			</div>
-				{/if}
-		</Tabs.Content> -->
   </Tabs.Root>
-{:else}
-  <p>loading....</p>
 {/if}
