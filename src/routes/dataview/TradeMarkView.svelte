@@ -1,287 +1,167 @@
 <script lang="ts">
-  import {
-    type PatentData,
-    GetCountryImageLink,
-    MapAttachmentToString,
-    baseURL,
-  } from "$lib/helpers";
-  import * as Card from "$lib/components/ui/card";
-  import * as Table from "$lib/components/ui/table";
-  import * as Dialog from "$lib/components/ui/dialog";
-  import { Label } from "$lib/components/ui/label";
+  import ExternalLink from "lucide-svelte/icons/external-link";
   import { Button } from "$lib/components/ui/button";
-  import Icon from "@iconify/svelte";
-  import {
-    mapPatentAppTypeToString,
-    mapPatentTypeToString,
-  } from "../home/components/dashboardutils";
+  import { baseURL } from "$lib/helpers";
   import { applicationData } from "$lib/store";
-  import { afterNavigate } from "$app/navigation";
-  import { base } from "$app/paths";
-  import { mapDesignTypeToString } from "$lib/designutils";
-  let data = $applicationData;
-  let isImage: boolean = false;
-  let showPreview: boolean = false;
-  let previewUrl: string | null = null;
-  let displayAttachments: { name: string; url: string[] }[] = [];
+  import AttachmentList from "./Components/AttachmentList.svelte";
+  import DetailField from "./Components/DetailField.svelte";
+  import DetailSection from "./Components/DetailSection.svelte";
+  import PartyTable from "./Components/PartyTable.svelte";
 
-  applicationData.subscribe((dt) => {
-    data = dt;
-  });
-  $: displayAttachments = (data?.attachments ?? []).reduce(
-    (
-      unique: { name: string; url: string[] }[],
-      attachment: { name: string; url: string[] },
-    ) => {
-      const existingIndex = unique.findIndex(
-        (item) => item.name === attachment.name,
-      );
-      if (existingIndex === -1) {
-        unique.push(attachment);
-      } else {
-        unique[existingIndex] = attachment;
-      }
-      return unique;
-    },
-    [],
+  const logoTypes = ["Device", "Word Mark", "Word and Device"];
+  const markTypes = ["Local", "Foreign"];
+
+  $: data = $applicationData;
+  $: specification =
+    data?.additionalDescription || data?.trademarkSpecification;
+  // A file can list the same attachment more than once; the latest one wins.
+  $: attachments = [
+    ...new Map(
+      (data?.attachments ?? []).map((attachment) => [
+        attachment.name,
+        attachment,
+      ]),
+    ).values(),
+  ];
+  $: representation = attachments.find(
+    (attachment) => attachment.name === "representation",
   );
+  $: representationUrls = [
+    ...new Set([representation?.url ?? []].flat().map(resolveAttachmentUrl)),
+  ];
+  $: otherAttachments = attachments.filter(
+    (attachment) => attachment !== representation,
+  );
+
+  // Representations that the browser could not show as an image, e.g. a PDF.
+  let unpreviewable: string[] = [];
+
   function resolveAttachmentUrl(url: string): string {
     if (/^https?:\/\//i.test(url)) return url;
     if (url.startsWith("/")) return `${baseURL}${url}`;
     return `${baseURL}/api/files/GetAttachment?fileId=${encodeURIComponent(url)}`;
   }
-  function viewAttachment(attachment: { name: string; url: string }) {
-    previewUrl = resolveAttachmentUrl(attachment.url);
-    const extention = previewUrl.slice(
-      previewUrl.lastIndexOf("."),
-      previewUrl.length,
-    );
-    isImage =
-      extention === ".png" || extention === ".jpg" || extention === ".jpeg";
-    showPreview = true;
-  }
 </script>
 
-<Dialog.Root bind:open={showPreview}>
-  <Dialog.Content class="h-full w-3/4">
-    {#if isImage}
-      <img src={previewUrl} alt="Trademark representation" />
-    {:else}
-      <iframe src={previewUrl} width="95%" height="100%" title="-"></iframe>
-    {/if}
-  </Dialog.Content>
-</Dialog.Root>
-<div class="flex flex-col px-1.5 py-1.5 overflow-y-auto gap-4">
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Title</Card.Title>
-    </Card.Header>
-    <Card.Content class="w-fit">
-      {data?.titleOfTradeMark}
-    </Card.Content>
-  </Card.Root>
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Disclaimer</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {data?.trademarkDisclaimer ?? "N/A"}
-    </Card.Content>
-  </Card.Root>
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Class</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      Class {data?.trademarkClass}
-    </Card.Content>
-  </Card.Root>
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Class Description</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      <p>{data?.trademarkClassDescription}</p>
-    </Card.Content>
-  </Card.Root>
+<div class="space-y-4">
+  <DetailSection title="Trademark">
+    <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="sm:col-span-2 lg:col-span-3">
+        <DetailField label="Title" value={data?.titleOfTradeMark} />
+      </div>
+      <DetailField
+        label="Class"
+        value={data?.trademarkClass != null
+          ? `Class ${data.trademarkClass}`
+          : null}
+      />
+      <DetailField
+        label="Type"
+        value={data?.trademarkType != null
+          ? markTypes[data.trademarkType]
+          : null}
+      />
+      <DetailField
+        label="Logo description"
+        value={data?.trademarkLogo != null
+          ? logoTypes[data.trademarkLogo]
+          : null}
+      />
+      <div class="sm:col-span-2 lg:col-span-3">
+        <DetailField
+          label="Class description"
+          value={data?.trademarkClassDescription}
+        />
+      </div>
+      {#if specification}
+        <div class="sm:col-span-2 lg:col-span-3">
+          <DetailField
+            label="Specification of goods (additional description)"
+            value={specification}
+          />
+        </div>
+      {/if}
+      <div class="sm:col-span-2 lg:col-span-3">
+        <DetailField label="Disclaimer" value={data?.trademarkDisclaimer} />
+      </div>
+    </dl>
+  </DetailSection>
 
-  {#if data?.additionalDescription || data?.trademarkSpecification}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Specification of Goods (Additional Description)</Card.Title>
-      </Card.Header>
-      <Card.Content>
-        <p class="mt-2">
-          {data?.additionalDescription || data?.trademarkSpecification}
-        </p>
-      </Card.Content>
-    </Card.Root>
-  {/if}
+  <DetailSection title="Applicants">
+    <PartyTable people={data?.applicants} emptyText="No applicants added" />
+  </DetailSection>
 
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark logo description</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {data?.trademarkLogo != null
-        ? ["Device", "Word Mark", "Word and Device"][data.trademarkLogo]
-        : "—"}
-    </Card.Content>
-  </Card.Root>
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Type</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {data?.trademarkType != null
-        ? ["Local", "Foreign"][data.trademarkType]
-        : "—"}
-    </Card.Content>
-  </Card.Root>
+  <DetailSection title="Correspondence">
+    <dl class="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+      <DetailField label="Name" value={data?.correspondence?.name} />
+      <DetailField label="Phone" value={data?.correspondence?.phone} />
+      <DetailField label="Email" value={data?.correspondence?.email} />
+      <DetailField label="State" value={data?.correspondence?.state} />
+      <div class="sm:col-span-2">
+        <DetailField label="Address" value={data?.correspondence?.address} />
+      </div>
+    </dl>
+  </DetailSection>
 
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Trademark Applicants</Card.Title>
-    </Card.Header>
-    <Card.Content class="overflow-x-auto">
-      <Table.Root>
-        {#if !data?.applicants?.length}
-          <p>No applicants added</p>
-        {:else}
-          <Table.Header>
-            <Table.Row>
-              <Table.Head class="w-1">S/N</Table.Head>
-              <Table.Head>Name</Table.Head>
-              <Table.Head>Country</Table.Head>
-              <Table.Head>Phone</Table.Head>
-              <Table.Head>Email</Table.Head>
-              <Table.Head>Address</Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {#each data?.applicants ?? [] as applicant, i (i)}
-              <Table.Row>
-                <Table.Cell class="w-1">{i + 1}</Table.Cell>
-                <Table.Cell>{applicant.name}</Table.Cell>
-                <Table.Cell>
-                  <span class="flex gap-2">
-                    <img
-                      src={GetCountryImageLink(applicant.country)}
-                      width="20"
-                      height="15"
-                      alt="@flag"
-                    />
-                    {applicant.country}
-                  </span>
-                </Table.Cell>
-                <Table.Cell>{applicant.phone}</Table.Cell>
-                <Table.Cell>{applicant.email}</Table.Cell>
-                <Table.Cell>{applicant.address}</Table.Cell>
-              </Table.Row>
-            {/each}
-          </Table.Body>
-        {/if}
-      </Table.Root>
-    </Card.Content>
-  </Card.Root>
-
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Correspondence Information</Card.Title>
-    </Card.Header>
-    <Card.Content class="grid sm:grid-cols-2 gap-4">
-      <div>
-        <Label for="name" class="font-bold">Name</Label>
-        <p id="name">{data?.correspondence?.name}</p>
-      </div>
-      <div>
-        <Label for="address" class="font-bold">Address</Label>
-        <p id="address">{data?.correspondence?.address}</p>
-      </div>
-      <div>
-        <Label for="phone" class="font-bold">Phone Number</Label>
-        <p id="phone">{data?.correspondence?.phone}</p>
-      </div>
-      <div>
-        <Label for="email" class="font-bold">Email</Label>
-        <p id="phone">{data?.correspondence?.email}</p>
-      </div>
-      <div>
-        <Label for="state" class="font-bold">State</Label>
-        <p id="state">{data?.correspondence?.state}</p>
-      </div>
-    </Card.Content>
-  </Card.Root>
-  <Card.Root>
-    <Card.Header>
-      <Card.Title>Attachments</Card.Title>
-    </Card.Header>
-    <Card.Content>
-      {#each displayAttachments as attachment}
-        <div
-          class="rounded-md border gap-6 flex items-center p-1.5 sm:w-1/2 w-full mb-2 justify-between"
-        >
-          <p class="grow">{MapAttachmentToString(attachment.name)}</p>
-          {#each attachment.url as link}
-            <div>
-              <Button
-                class="flex-none"
-                on:click={() =>
-                  viewAttachment({ name: attachment.name, url: link })}
+  <div class="grid gap-4 lg:grid-cols-2">
+    <DetailSection title="Representation">
+      {#if representationUrls.length}
+        <div class="flex flex-wrap gap-3">
+          {#each representationUrls as url (url)}
+            {#if unpreviewable.includes(url)}
+              <div
+                class="flex h-64 flex-1 basis-48 flex-col items-center justify-center gap-3 rounded-lg bg-muted/50 p-4 text-center"
               >
-                <Icon
-                  icon="lets-icons:view-alt-light"
-                  width="1.2rem"
-                  height="1.2rem"
-                />
-                <p>{attachment.url.indexOf(link) + 1}</p>
-              </Button>
-              <Button
-                href={resolveAttachmentUrl(link)}
+                <p class="text-sm text-muted-foreground">
+                  This file can't be previewed here.
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="gap-1.5 text-green-800 hover:bg-green-100 hover:text-green-900"
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink class="h-4 w-4" />
+                  Open representation
+                </Button>
+              </div>
+            {:else}
+              <a
+                href={url}
                 target="_blank"
-                variant="outline"
+                rel="noopener noreferrer"
+                aria-label="Open the trademark representation in a new tab"
+                class="flex h-64 flex-1 basis-48 items-center justify-center rounded-lg bg-muted/50 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40"
               >
-                <Icon
-                  icon="ri:external-link-line"
-                  width="1.2rem"
-                  height="1.2rem"
+                <img
+                  src={url}
+                  alt="Trademark representation"
+                  class="max-h-full max-w-full object-contain"
+                  on:error={() => (unpreviewable = [...unpreviewable, url])}
                 />
-                <p>{attachment.url.indexOf(link) + 1}</p>
-              </Button>
-            </div>
+              </a>
+            {/if}
           {/each}
         </div>
-      {/each}
-    </Card.Content>
-  </Card.Root>
+      {:else}
+        <p class="text-sm text-muted-foreground">No representation uploaded</p>
+      {/if}
+    </DetailSection>
 
-  {#if (data?.registeredUsers ?? []).length > 0}
-    <Card.Root>
-      <Card.Header>
-        <Card.Title>Registered Users</Card.Title>
-      </Card.Header>
-      <Card.Content>
-        <Table.Root>
-          <Table.Header>
-            <Table.Row>
-              <Table.Head class="w-1">s/n</Table.Head>
-              <Table.Head>Name</Table.Head>
-              <Table.Head>Phone</Table.Head>
-              <Table.Head>Email</Table.Head>
-            </Table.Row>
-          </Table.Header>
-          <Table.Body>
-            {#each data?.registeredUsers ?? [] as user, i (i)}
-              <Table.Row>
-                <Table.Cell class="w-1">{i + 1}</Table.Cell>
-                <Table.Cell>{user.name}</Table.Cell>
-                <Table.Cell>{user.phone}</Table.Cell>
-                <Table.Cell>{user.email}</Table.Cell>
-              </Table.Row>
-            {/each}
-          </Table.Body>
-        </Table.Root>
-      </Card.Content>
-    </Card.Root>
+    <DetailSection title="Other attachments">
+      <AttachmentList
+        attachments={otherAttachments}
+        resolveUrl={resolveAttachmentUrl}
+        emptyText="No other attachments"
+      />
+    </DetailSection>
+  </div>
+
+  {#if data?.registeredUsers?.length}
+    <DetailSection title="Registered users">
+      <PartyTable people={data.registeredUsers} showLocation={false} />
+    </DetailSection>
   {/if}
 </div>

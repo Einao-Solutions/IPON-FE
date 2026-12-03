@@ -1,30 +1,28 @@
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button/index";
+  import Check from "lucide-svelte/icons/check";
+  import ChevronDown from "lucide-svelte/icons/chevron-down";
+  import ChevronLeft from "lucide-svelte/icons/chevron-left";
+  import ChevronRight from "lucide-svelte/icons/chevron-right";
+  import LoaderCircle from "lucide-svelte/icons/loader-circle";
+  import Search from "lucide-svelte/icons/search";
+  import { type DateValue, parseDate } from "@internationalized/date";
+  import dayjs from "dayjs";
+  import { toast } from "svelte-sonner";
+  import { afterNavigate, goto } from "$app/navigation";
+  import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
+  import { Button } from "$lib/components/ui/button";
   import * as Dialog from "$lib/components/ui/dialog";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index";
-  import type { LayoutServerData } from "../../../.svelte-kit/types/src/routes/$types";
-  import { goto } from "$app/navigation";
-  import {
-    CanTreatApplication,
-    CanUpdateApplication,
-    getStatuses,
-    mapStatusOptionToString,
-    parseLoggedInUser,
-  } from "./datahelpers";
-  import { Textarea } from "$lib/components/ui/textarea/index.js";
-  import { writable } from "svelte/store";
+  import * as DropdownMenu from "$lib/components/ui/dropdown-menu";
+  import { Toaster } from "$lib/components/ui/sonner";
   import {
     type ApplicationHistoryType,
     ApplicationStatuses,
     baseURL,
-    FileTypes,
     FilingType,
     getStatusColour,
     type PatentData,
     UserRoles,
-    UserTypes,
   } from "$lib/helpers";
-  import { page } from "$app/stores";
   import {
     appattachmentsData,
     applicationData,
@@ -39,141 +37,172 @@
     validatedPages,
     validatePage,
   } from "$lib/store";
-  import { type DateValue, parseDate } from "@internationalized/date";
-  import Icon from "@iconify/svelte";
-  import { Toaster, toast } from "svelte-sonner";
-  import { mapTypeToString } from "../home/components/dashboardutils";
-  import { redirect } from "@sveltejs/kit";
-  import { onMount } from "svelte";
-  import dayjs from "dayjs";
-  import ApplicationsHistory from "./ApplicationsHistory.svelte";
-  import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
-  import { comment } from "postcss";
   import { authFetch } from "$lib/utils/authFetch";
-  //   import { aw } from "vitest/dist/chunks/reporters.nr4dxCkA.js";
-  let canUpdate: boolean = false;
-  let canTreat: boolean = false;
-  let fileData: any;
-  let currentStatus: ApplicationStatuses;
-  let treatApplicationDialog: boolean = false;
-  let treatConfirmationDialog: boolean = false;
-  let currentUrl = writable<URL>($page.url);
-  let selectedStatus: ApplicationStatuses | null = null;
-  let newStatusReason = writable<string | null>(null);
+  import AppShell from "../home/AppShell.svelte";
+  import {
+    CanTreatApplication,
+    CanUpdateApplication,
+    getStatuses,
+    mapStatusOptionToString,
+    parseLoggedInUser,
+  } from "./datahelpers";
+
+  const surfaceButton = "bg-background text-foreground hover:bg-background/60";
+  const primaryButton = "bg-green-700 text-white hover:bg-green-800";
+  const dialogClass =
+    "flex max-h-[90vh] w-11/12 flex-col gap-0 overflow-hidden border-0 p-0 sm:rounded-xl";
+  const sectionLabel =
+    "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+
+  // undefined until the first navigation tells us which file to show.
+  let requestedId: string | null | undefined = undefined;
+  let latestLoad = 0;
+  let isDataLoading = true;
+  let loadFailed = false;
+
+  let treatApplicationDialog = false;
+  let treatConfirmationDialog = false;
   let selectedApplication: ApplicationHistoryType | null = null;
-  let isSaving: boolean = false;
-  let isDataLoading: boolean = true;
-  let isLoading = false;
-  export const data: LayoutServerData =
-    undefined as unknown as LayoutServerData;
-  void data;
-  function resetForm() {
-    selectedStatus = null;
-    newStatusReason.set(null);
-  }
+  let selectedStatus: ApplicationStatuses | null = null;
+  let newStatusReason = "";
+  let isSaving = false;
 
-  function getAwaitingExaminerEntry(): { message?: string; user?: string } | null {
-    const history = (selectedApplication?.statusHistory ?? []) as any[];
-    for (let i = history.length - 1; i >= 0; i--) {
-      if (history[i]?.afterStatus === ApplicationStatuses.AwaitingExaminer) {
-        return history[i];
-      }
-    }
-    return null;
-  }
-
-  $: validateForm = (): boolean => {
-    return (
-      $newStatusReason !== null &&
-      $newStatusReason != "" &&
-      selectedStatus != null
-    );
-  };
-
-  $: renewalApplications = (
-    (fileData?.applicationHistory ?? []) as ApplicationHistoryType[]
-  ).filter((x) => x.applicationType === 1);
-  $: applications = (fileData?.applicationHistory ??
+  // Other parts of the page replace the file in the store after an update, so
+  // everything here is derived from it rather than from the first response.
+  $: fileData = $applicationData as any;
+  $: userRoles = $loggedInUser?.userRoles ?? [];
+  $: applicationHistory = (fileData?.applicationHistory ??
     []) as ApplicationHistoryType[];
-  function canTreatRenewal(renewal: ApplicationHistoryType): boolean {
-    return CanTreatApplication(
-      $loggedInUser?.userRoles ?? [],
-      fileData.type,
-      (renewal.currentStatus ?? 0) as ApplicationStatuses,
-      [],
-    );
+  $: canUpdate = fileData
+    ? CanUpdateApplication(
+        $loggedInUser?.id?.toString() ?? "",
+        fileData.creatorAccount ?? "",
+        userRoles,
+        fileData.fileStatus,
+      )
+    : false;
+  $: canTreat = fileData
+    ? CanTreatApplication(
+        userRoles,
+        fileData.type,
+        fileData.fileStatus,
+        applicationHistory.map((x) => x.currentStatus) as [],
+      )
+    : false;
+  $: isStaff = userRoles.some((role) =>
+    [UserRoles.Staff, UserRoles.Tech, UserRoles.SuperAdmin].includes(role),
+  );
+  $: canUpdateRecord =
+    canUpdate &&
+    userRoles.includes(UserRoles.Tech) &&
+    fileData?.type === FilingType.Design;
+  $: treatOptions = [
+    ...(canTreat && applicationHistory[0]
+      ? [{ label: "Treat New Application", application: applicationHistory[0] }]
+      : []),
+    ...applicationHistory
+      .filter((x) => x.applicationType === 1)
+      .map((renewal, i) => ({
+        label: `Treat Renewal Application ${i + 1}`,
+        application: renewal,
+      }))
+      .filter(({ application }) =>
+        CanTreatApplication(
+          userRoles,
+          fileData.type,
+          (application.currentStatus ?? 0) as ApplicationStatuses,
+          [],
+        ),
+      ),
+  ];
+  $: treatStatuses = selectedApplication
+    ? getStatuses(
+        selectedApplication.currentStatus as ApplicationStatuses,
+        fileData?.type ?? 0,
+      )
+    : [];
+  $: canContinue = newStatusReason !== "" && selectedStatus !== null;
+  $: searchReport = getAwaitingExaminerEntry(selectedApplication);
+
+  // The shell's links and the previous/next buttons navigate to this same
+  // route, which keeps the layout mounted, so the file is reloaded here.
+  afterNavigate(({ to }) => {
+    const id = to?.url.searchParams.get("id") ?? null;
+    if (id !== requestedId) loadData(id);
+  });
+
+  async function loadData(id: string | null) {
+    const loadId = ++latestLoad;
+    requestedId = id;
+    isDataLoading = true;
+    loadFailed = false;
+    try {
+      if (!$loggedInUser) {
+        // Redirects to the login page itself when there is no user cookie.
+        const user = parseLoggedInUser(document.cookie);
+        if (!user) return;
+        loggedInUser.set(user);
+      }
+      if (!id) throw new Error("No file id was provided");
+      const res = await authFetch(
+        `${baseURL}/api/files/${encodeURIComponent(id)}`,
+      );
+      if (!res.ok) throw new Error(`File request failed (${res.status})`);
+      const file = await res.json();
+      // A newer navigation started while this one was in flight.
+      if (loadId !== latestLoad) return;
+      applicationData.set(file);
+    } catch (error) {
+      if (loadId !== latestLoad) return;
+      console.error("Failed to load file", error);
+      loadFailed = true;
+    }
+    isDataLoading = false;
   }
 
-  function getDates() {
-    return fileData?.applicationHistory
-      ?.filter(
-        (y: ApplicationHistoryType) =>
-          y.applicationType == 0 || y.applicationType == 1,
-      )
-      .map((x: ApplicationHistoryType) => x.expiryDate);
-  }
-  async function saveNewStatus() {
-    isSaving = true;
-    const body = {
-      beforeStatus: selectedApplication?.currentStatus,
-      afterStatus: selectedStatus,
-      message: $newStatusReason,
-      user: $loggedInUser?.firstName + " " + $loggedInUser?.lastName,
-      userId: $loggedInUser?.id ?? $loggedInUser?.creatorId,
-      applicationType: selectedApplication?.applicationType,
-      fileId: fileData?.id,
-      applicationId: selectedApplication?.id,
-      fieldToUpdate: selectedApplication?.fieldToChange,
-      newValue: selectedApplication?.newValue,
-      fileType: fileData?.type,
-      fileNumber: fileData?.fileId,
-      dates: getDates(),
-    };
-    const res = await authFetch(`${baseURL}/api/files/UpdateApplicationStatus`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (res.ok) {
-      const result = await res.json();
-      console.log(result);
-      applicationData.set(result as PatentData);
-      isSaving = false;
-      treatApplicationDialog = false;
-      treatConfirmationDialog = false;
-      toast.success("Successfully updated status", {
+  function showFile(id: string | undefined) {
+    if (!id) {
+      toast.info("No more files of selected type available", {
         position: "top-right",
       });
-      newStatusReason.set(null);
-      selectedStatus = null;
-      const loggeduser = $loggedInUser?.id.toString() ?? "";
-      const userRoles = $loggedInUser?.userRoles ?? [];
-      const filingType = ($applicationData?.type ??
-        FilingType.Trademark) as FilingType;
-      const appStatus = $applicationData?.fileStatus as ApplicationStatuses;
-      canUpdate = CanUpdateApplication(
-        loggeduser,
-        $applicationData?.creatorAccount ?? "",
-        userRoles,
-        appStatus,
-      );
-      canTreat = CanTreatApplication(
-        userRoles,
-        filingType,
-        appStatus,
-        fileData.applicationHistory.map(
-          (x: ApplicationHistoryType) => x.currentStatus,
-        ),
-      );
+      return;
+    }
+    // Replacing the entry keeps Back pointing at the list the user came from.
+    goto(`/dataview?id=${encodeURIComponent(id)}`, { replaceState: true });
+  }
+
+  function gotoPrevious() {
+    const index = $listOfIds.indexOf(requestedId ?? "");
+    showFile(index > 0 ? $listOfIds[index - 1] : undefined);
+  }
+
+  function gotoNext() {
+    const index = $listOfIds.indexOf(requestedId ?? "") + 1;
+    // Fetch the next batch of ids shortly before the list runs out.
+    if (index + 2 === $listOfIds.length) getNextIds();
+    showFile($listOfIds[index]);
+  }
+
+  async function getNextIds() {
+    const response = await authFetch(
+      `${baseURL}/api/files/GetListOfIds?index=${$listOfIds.length}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: $queryBody,
+      },
+    );
+    const result = await response.json();
+    if (response.ok) {
+      listOfIds.update((ids) => [...ids, ...result]);
     }
   }
 
-  export function updateApplication() {
+  function updateApplication() {
     newApplicationType.set(fileData.type);
     applicationMode.set(1);
     if (fileData.priorityInfo) {
       (fileData as PatentData)?.priorityInfo?.forEach((x) => {
-        console.log(x.date);
         if (x.date.includes("/")) {
           x.date = dayjs(x.date, "M/D/YYYY").format("YYYY-MM-DD");
         } else {
@@ -191,108 +220,14 @@
     goto(`/application?type=${fileData.type}`);
   }
 
-  onMount(async () => {
-    await loadData();
-    getDates();
-    console.log(
-      fileData.applicationHistory.filter(
-        (x: ApplicationHistoryType) =>
-          [0, 1].includes(x.applicationType ?? -1) &&
-          ![0, 1].includes(x.currentStatus ?? -1),
-      ),
-    );
-  });
-
-  async function loadData() {
-    isDataLoading = true;
-    const id = $currentUrl.searchParams.get("id");
-    if (!$loggedInUser) {
-      const user = parseLoggedInUser(document.cookie);
-      if (!user) {
-        console.log("the logged in user");
-        await goto("/auth");
-      } else {
-        loggedInUser.set(user);
-      }
-    }
-    const loggeduser = $loggedInUser?.id.toString() ?? "";
-    const res = await authFetch(`${baseURL}/api/files/${id}`);
-    const file = await res.json();
-    const userRoles = $loggedInUser?.userRoles ?? [];
-    const filingType = file.type;
-    const appStatus = file.fileStatus;
-    applicationData.set(file);
-    fileData = file;
-    canUpdate = CanUpdateApplication(
-      loggeduser,
-      file.creatorAccount,
-      userRoles,
-      appStatus,
-    );
-    canTreat = CanTreatApplication(
-      userRoles,
-      filingType,
-      appStatus,
-      fileData.applicationHistory.map(
-        (x: ApplicationHistoryType) => x.currentStatus,
-      ),
-    );
-    currentStatus = appStatus;
-    isDataLoading = false;
+  function resetForm() {
+    selectedStatus = null;
+    newStatusReason = "";
   }
 
-  async function gotoPrevious() {
-    const currentID = $currentUrl.searchParams.get("id") ?? "";
-    let currentIndex: number = $listOfIds.indexOf(currentID);
-    if (currentIndex != 0) {
-      currentIndex -= 1;
-      const nextId = $listOfIds[currentIndex];
-      if (!nextId || nextId === undefined) {
-        toast.info("No more files of selected type available", {
-          position: "top-right",
-        });
-      } else {
-        currentUrl.update((curr) => {
-          curr.searchParams.set("id", nextId);
-          return curr;
-        });
-        await loadData();
-      }
-    } else {
-      toast.info("No more files of selected type available", {
-        position: "top-right",
-      });
-    }
-  }
-
-  async function gotoNext() {
-    const currentID = $currentUrl.searchParams.get("id") ?? "";
-    let currentIndex: number = $listOfIds.indexOf(currentID);
-    currentIndex += 1;
-    // if we are close to the end of the list, at 9,load next 10,
-    const lengthOfList = $listOfIds.length;
-    if (currentIndex + 2 === lengthOfList) {
-      // load next set of ids
-      getNextIds();
-    }
-    const nextId = $listOfIds[currentIndex];
-    if (!nextId || nextId === undefined) {
-      toast.info("No more files of selected type available", {
-        position: "top-right",
-      });
-      // goto('home/dashboard');
-    } else {
-      currentUrl.update((curr) => {
-        curr.searchParams.set("id", nextId);
-        return curr;
-      });
-      await loadData();
-    }
-  }
-
-  function treatApplication(data: ApplicationHistoryType) {
+  function treatApplication(application: ApplicationHistoryType) {
     if (
-      data.applicationType == 1 &&
+      application.applicationType == 1 &&
       [
         ApplicationStatuses.AwaitingSearch,
         ApplicationStatuses.AwaitingExaminer,
@@ -300,306 +235,248 @@
         ApplicationStatuses.Rejected,
         ApplicationStatuses.KivExaminer,
         ApplicationStatuses.KivSearch,
-      ].includes(fileData.applicationHistory[0].currentStatus)
+      ].includes(applicationHistory[0]?.currentStatus as ApplicationStatuses)
     ) {
       toast.error(
-        "A Renewal Application  cannot be treated until the new application is treated",
-        {
-          position: "top-right",
-        },
+        "A Renewal Application cannot be treated until the new application is treated",
+        { position: "top-right" },
       );
       return;
     }
-    currentStatus = data.currentStatus as ApplicationStatuses;
-    selectedApplication = data;
+    selectedApplication = application;
     treatApplicationDialog = true;
   }
-  async function getNextIds() {
-    const index = $listOfIds.length;
-    const _queryBody = $queryBody;
-    const response = await authFetch(
-      `${baseURL}/api/files/GetListOfIds?index=${index}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: _queryBody,
-      },
-    );
-    const result = await response.json();
-    if (response.ok) {
-      listOfIds.update((ll) => {
-        ll = [...ll, ...result];
-        console.log("updated is", ll);
-        return ll;
-      });
+
+  function getAwaitingExaminerEntry(
+    application: ApplicationHistoryType | null,
+  ): { message?: string; user?: string } | null {
+    if (application?.currentStatus !== ApplicationStatuses.AwaitingExaminer) {
+      return null;
+    }
+    const history = (application.statusHistory ?? []) as any[];
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (history[i]?.afterStatus === ApplicationStatuses.AwaitingExaminer) {
+        return history[i];
+      }
+    }
+    return null;
+  }
+
+  function getDates() {
+    return applicationHistory
+      .filter((y) => y.applicationType == 0 || y.applicationType == 1)
+      .map((x) => x.expiryDate);
+  }
+
+  async function saveNewStatus() {
+    isSaving = true;
+    const body = {
+      beforeStatus: selectedApplication?.currentStatus,
+      afterStatus: selectedStatus,
+      message: newStatusReason,
+      user: $loggedInUser?.firstName + " " + $loggedInUser?.lastName,
+      userId: $loggedInUser?.id ?? $loggedInUser?.creatorId,
+      applicationType: selectedApplication?.applicationType,
+      fileId: fileData?.id,
+      applicationId: selectedApplication?.id,
+      fieldToUpdate: selectedApplication?.fieldToChange,
+      newValue: selectedApplication?.newValue,
+      fileType: fileData?.type,
+      fileNumber: fileData?.fileId,
+      dates: getDates(),
+    };
+    try {
+      const res = await authFetch(
+        `${baseURL}/api/files/UpdateApplicationStatus`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) throw new Error(`Status update failed (${res.status})`);
+      applicationData.set((await res.json()) as PatentData);
+      treatApplicationDialog = false;
+      treatConfirmationDialog = false;
+      resetForm();
+      toast.success("Successfully updated status", { position: "top-right" });
+    } catch (error) {
+      console.error("Failed to update application status", error);
+      toast.error("Failed to update status", { position: "top-right" });
+    } finally {
+      isSaving = false;
     }
   }
+
   function searchAvailability() {
-    // let classNo = string
-    console.log("fileData", fileData);
     const searchParams = {
       query: fileData?.titleOfTradeMark?.split(" ")[0],
       classId: fileData?.trademarkClass,
       fileType: fileData?.type,
     };
     sessionStorage.setItem("searchParams", JSON.stringify(searchParams));
-    // console.log('searchParams', searchParams);
-
     window.open(`/availabilitysearch`, "_blank");
   }
+
   async function opposeFile(fileNumber: string, reason: string) {
-    console.log("opposing file", fileNumber, reason);
     isSaving = true;
-    const response = await authFetch(`${baseURL}/api/opposition/StaffOpposition`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fileNumber: fileNumber,
-        staffOpposition: true,
-        staffId: $loggedInUser?.id,
-        reason: reason,
-      }),
-    });
-    isSaving = false;
-    if (response.ok) {
-      toast.success("Successfully filed opposition", {
-        position: "top-right",
-      });
+    try {
+      const response = await authFetch(
+        `${baseURL}/api/opposition/StaffOpposition`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileNumber,
+            staffOpposition: true,
+            staffId: $loggedInUser?.id,
+            reason,
+          }),
+        },
+      );
+      if (!response.ok) throw new Error("Opposition request failed");
+      toast.success("Successfully filed opposition", { position: "top-right" });
       treatApplicationDialog = false;
       resetForm();
-    } else {
-      toast.error("Failed to file opposition", {
-        position: "top-right",
-      });
+    } catch (error) {
+      console.error("Failed to file opposition", error);
+      toast.error("Failed to file opposition", { position: "top-right" });
+    } finally {
+      isSaving = false;
     }
   }
+
   async function publishFile(fileNumber: string, reason: string | null) {
     isSaving = true;
-    const response = await authFetch(`${baseURL}/api/publication/SavePublication`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fileNumber: fileNumber,
-        staffId: $loggedInUser?.id,
-        staffName: $loggedInUser?.firstName + " " + $loggedInUser?.lastName,
-        comment: reason,
-        isManualPublication: true,
-      }),
-    });
-    isSaving = false;
-    if (response.ok) {
-      toast.success("Successfully published file", {
-        position: "top-right",
-      });
+    try {
+      const response = await authFetch(
+        `${baseURL}/api/publication/SavePublication`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileNumber,
+            staffId: $loggedInUser?.id,
+            staffName: $loggedInUser?.firstName + " " + $loggedInUser?.lastName,
+            comment: reason,
+            isManualPublication: true,
+          }),
+        },
+      );
+      if (!response.ok) throw new Error("Publication request failed");
+      toast.success("Successfully published file", { position: "top-right" });
       treatApplicationDialog = false;
       resetForm();
-    } else {
-      toast.error("Failed to publish file", {
-        position: "top-right",
-      });
+    } catch (error) {
+      console.error("Failed to publish file", error);
+      toast.error("Failed to publish file", { position: "top-right" });
+    } finally {
+      isSaving = false;
     }
   }
 </script>
 
 <Toaster />
+
 <Dialog.Root bind:open={treatApplicationDialog} onOpenChange={resetForm}>
-  <Dialog.Content
-    class="w-11/12 max-w-xl p-0 overflow-hidden rounded-2xl border border-slate-200 shadow-xl bg-white"
-  >
-    <!-- Header -->
-    <div class="px-6 pt-6 pb-4 border-b border-slate-100">
-      <Dialog.Header class="space-y-1">
-        <Dialog.Title
-          class="text-lg font-semibold text-slate-900 tracking-tight"
-        >
-          Treat Application
-        </Dialog.Title>
-        <Dialog.Description class="text-xs text-slate-500">
-          Choose a new status and provide a reason for the change.
-        </Dialog.Description>
-      </Dialog.Header>
-    </div>
+  <Dialog.Content class="{dialogClass} max-w-xl">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>Treat application</Dialog.Title>
+      <Dialog.Description>
+        Choose a new status and provide a reason for the change.
+      </Dialog.Description>
+    </Dialog.Header>
 
-    <!-- Body -->
-    <div class="px-6 py-5 space-y-5 max-h-[70vh] overflow-y-auto">
+    <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-2">
       {#if fileData}
-        {@const fileTitle =
-          fileData.type === FilingType.Patent
-            ? fileData.titleOfInvention
-            : fileData.type === FilingType.Design
-              ? fileData.titleOfDesign
-              : fileData.titleOfTradeMark}
-        {@const fileClass =
-          fileData.type === FilingType.Trademark
-            ? fileData.trademarkClass
-              ? `Class ${fileData.trademarkClass}`
-              : "—"
-            : fileData.type === FilingType.Patent
-              ? "Patent"
-              : fileData.type === FilingType.Design
-                ? "Design"
-                : "—"}
-        {@const applicant =
-          (fileData.applicants?.length ?? 0) > 1
-            ? `${fileData.applicants?.[0]?.name ?? ""} et al.`
-            : (fileData.applicants?.[0]?.name ?? "—")}
-
-          {@const country =
-            (fileData.applicants?.length ?? 0) > 1
-              ? `${fileData.applicants?.[0]?.country ?? ""} et al.`
-              : (fileData.applicants?.[0]?.country ?? "—")
-
-          }
-        <div
-          class="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3"
+        {@const applicants = fileData.applicants ?? []}
+        {@const suffix = applicants.length > 1 ? " et al." : ""}
+        <dl
+          class="grid grid-cols-[6rem_1fr] gap-x-4 gap-y-2 rounded-lg bg-muted/60 px-4 py-3 text-sm"
         >
-          <dl class="grid grid-cols-[7rem,1fr] gap-x-4 gap-y-2 text-sm">
-            <dt
-              class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-            >
-              File No.
-            </dt>
-            <dd class="text-slate-800 font-medium truncate">
-              {fileData.fileId ?? "—"}
-            </dd>
-
-            <dt
-              class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Title
-            </dt>
-            <dd class="text-slate-800 font-medium break-words">
-              {fileTitle ?? "—"}
-            </dd>
-
-            <dt
-              class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Class
-            </dt>
-            <dd class="text-slate-800 font-medium">{fileClass}</dd>
-
-            <dt
-              class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Applicant
-            </dt>
-            <dd class="text-slate-800 font-medium break-words">{applicant}</dd>
-            <dt
-              class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-            >
-              Country
-            </dt>
-            <dd class="text-slate-800 font-medium break-words">{country}</dd>
-          </dl>
-        </div>
+          <dt class="text-muted-foreground">File no.</dt>
+          <dd class="truncate font-medium text-foreground">
+            {fileData.fileId ?? "—"}
+          </dd>
+          <dt class="text-muted-foreground">Title</dt>
+          <dd class="break-words font-medium text-foreground">
+            {(fileData.type === FilingType.Patent
+              ? fileData.titleOfInvention
+              : fileData.type === FilingType.Design
+                ? fileData.titleOfDesign
+                : fileData.titleOfTradeMark) ?? "—"}
+          </dd>
+          <dt class="text-muted-foreground">Class</dt>
+          <dd class="font-medium text-foreground">
+            {fileData.type === FilingType.Trademark
+              ? fileData.trademarkClass
+                ? `Class ${fileData.trademarkClass}`
+                : "—"
+              : fileData.type === FilingType.Patent
+                ? "Patent"
+                : fileData.type === FilingType.Design
+                  ? "Design"
+                  : "—"}
+          </dd>
+          <dt class="text-muted-foreground">Applicant</dt>
+          <dd class="break-words font-medium text-foreground">
+            {applicants[0]?.name ? `${applicants[0].name}${suffix}` : "—"}
+          </dd>
+          <dt class="text-muted-foreground">Country</dt>
+          <dd class="break-words font-medium text-foreground">
+            {applicants[0]?.country
+              ? `${applicants[0].country}${suffix}`
+              : "—"}
+          </dd>
+        </dl>
       {/if}
 
-      {#if selectedApplication?.currentStatus === ApplicationStatuses.AwaitingExaminer}
-        {@const searchEntry = getAwaitingExaminerEntry()}
-        {#if searchEntry}
-          <div
-            class="rounded-xl border border-slate-200 bg-white px-4 py-3 space-y-2"
-          >
-            <div class="flex items-center gap-2">
-              <Icon
-                icon="mdi:magnify-scan"
-                width="1rem"
-                class="text-slate-600"
-              />
-              <p
-                class="text-[11px] font-semibold uppercase tracking-wide text-slate-500"
-              >
-                Search Report
-              </p>
-            </div>
-            <p class="text-sm text-slate-800 whitespace-pre-wrap break-words">
-              {searchEntry.message ?? "—"}
-            </p>
-            <div class="flex items-center gap-1.5 text-xs text-slate-500">
-              <Icon icon="mdi:account-outline" width="0.95rem" />
-              <span>By</span>
-              <span class="font-medium text-slate-700"
-                >{searchEntry.user ?? "—"}</span
-              >
-            </div>
-          </div>
-        {/if}
+      {#if searchReport}
+        <div class="space-y-2 rounded-lg bg-muted/60 px-4 py-3">
+          <p class={sectionLabel}>Search report</p>
+          <p class="whitespace-pre-wrap break-words text-sm text-foreground">
+            {searchReport.message ?? "—"}
+          </p>
+          <p class="text-xs text-muted-foreground">
+            By
+            <span class="font-medium text-foreground">
+              {searchReport.user ?? "—"}
+            </span>
+          </p>
+        </div>
       {/if}
 
       {#if selectedApplication?.currentStatus === ApplicationStatuses.AwaitingSearch || selectedApplication?.currentStatus === ApplicationStatuses.AwaitingExaminer}
-        <Button
-          on:click={searchAvailability}
-          class="w-full h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white"
-        >
-          {#if isLoading}
-            <Icon
-              icon="line-md:loading-loop"
-              width="1.1em"
-              height="1.1em"
-              class="mr-2 animate-spin"
-            />
-            Searching…
-          {:else}
-            <Icon icon="mdi:magnify" width="1.1em" class="mr-2" />
-            Availability Search
-          {/if}
+        <Button variant="secondary" class="w-full" on:click={searchAvailability}>
+          <Search class="mr-2 h-4 w-4" />
+          Availability search
         </Button>
       {/if}
 
-      {#if selectedApplication?.currentStatus === ApplicationStatuses.Publication}
-        <div class="flex flex-col sm:flex-row gap-2">
-          {#if $loggedInUser?.userRoles?.some( (x) => [UserRoles.Tech, UserRoles.TrademarkOpposition, UserRoles.SuperAdmin].includes(x), )}
-            <Button
-              class="flex-1 h-10 rounded-lg bg-red-600 hover:bg-red-700 text-white"
-              disabled={!$newStatusReason || isSaving}
-              on:click={() =>
-                opposeFile(fileData.fileId, $newStatusReason ?? "")}
-            >
-              <Icon icon="mdi:gavel" class="mr-1.5" width="1em" />
-              Oppose
-            </Button>
-          {/if}
-          {#if $loggedInUser?.userRoles?.some( (x) => [UserRoles.Tech, UserRoles.TrademarkExaminer, UserRoles.SuperAdmin].includes(x), )}
-            <Button
-              class="flex-1 h-10 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
-              disabled={!$newStatusReason || isSaving}
-              on:click={() =>
-                publishFile(fileData.fileId, $newStatusReason ?? null)}
-            >
-              <Icon
-                icon="mdi:check-decagram-outline"
-                class="mr-1.5"
-                width="1em"
-              />
-              Publish
-            </Button>
-          {/if}
-        </div>
-      {/if}
-
-      <!-- Status selection -->
-      {#if getStatuses(currentStatus, $applicationData?.type ?? 0).length > 0}
+      {#if treatStatuses.length > 0}
         <div class="space-y-2">
-          <p
-            class="text-xs font-semibold text-slate-700 uppercase tracking-wide"
+          <p class={sectionLabel} id="treat-status-label">New status</p>
+          <div
+            class="flex flex-wrap gap-2"
+            role="group"
+            aria-labelledby="treat-status-label"
           >
-            New Status
-          </p>
-          <div class="flex flex-wrap gap-2">
-            {#each getStatuses(currentStatus, $applicationData?.type ?? 0) as status}
+            {#each treatStatuses as status}
               {@const isSelected = selectedStatus === status}
               <button
                 type="button"
+                aria-pressed={isSelected}
                 on:click={() => (selectedStatus = status)}
                 style={isSelected
-                  ? `background-color: ${getStatusColour(status)}; border-color: ${getStatusColour(status)};`
+                  ? `background-color: ${getStatusColour(status)};`
                   : ""}
-                class="px-3 py-1.5 rounded-full text-xs font-medium border transition-all
-                  {isSelected
-                  ? 'text-white shadow-sm'
-                  : 'border-slate-200 text-slate-700 bg-white hover:bg-slate-50 hover:border-slate-300'}"
+                class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40 {isSelected
+                  ? 'text-black'
+                  : 'bg-muted text-foreground hover:bg-foreground/10'}"
               >
+                {#if isSelected}
+                  <Check class="h-3.5 w-3.5" />
+                {/if}
                 {mapStatusOptionToString(status)}
               </button>
             {/each}
@@ -607,41 +484,52 @@
         </div>
       {/if}
 
-      <!-- Reason -->
       <div class="space-y-2">
-        <p class="text-xs font-semibold text-slate-700 uppercase tracking-wide">
-          Reason
-        </p>
-        <Textarea
-          class="min-h-[120px] rounded-lg border-slate-200 focus-visible:ring-slate-400 text-sm"
+        <label class={sectionLabel} for="treat-reason">Reason</label>
+        <textarea
+          id="treat-reason"
+          class="block min-h-[120px] w-full rounded-lg border-0 bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40"
           placeholder="Enter a brief reason for this status change…"
-          bind:value={$newStatusReason}
-        />
+          bind:value={newStatusReason}
+        ></textarea>
       </div>
+
+      {#if selectedApplication?.currentStatus === ApplicationStatuses.Publication}
+        <div class="flex flex-col gap-2 sm:flex-row">
+          {#if userRoles.some( (x) => [UserRoles.Tech, UserRoles.TrademarkOpposition, UserRoles.SuperAdmin].includes(x), )}
+            <Button
+              variant="destructive"
+              class="flex-1"
+              disabled={!newStatusReason || isSaving}
+              on:click={() => opposeFile(fileData.fileId, newStatusReason)}
+            >
+              Oppose
+            </Button>
+          {/if}
+          {#if userRoles.some( (x) => [UserRoles.Tech, UserRoles.TrademarkExaminer, UserRoles.SuperAdmin].includes(x), )}
+            <Button
+              class="flex-1 {primaryButton}"
+              disabled={!newStatusReason || isSaving}
+              on:click={() => publishFile(fileData.fileId, newStatusReason)}
+            >
+              Publish
+            </Button>
+          {/if}
+        </div>
+      {/if}
     </div>
 
-    <!-- Footer -->
-    <div
-      class="px-6 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-col-reverse sm:flex-row sm:justify-end gap-2"
-    >
-      <Button
-        variant="outline"
-        class="h-10 rounded-lg border-slate-200 text-slate-700 hover:bg-white"
-        on:click={() => {
-          treatApplicationDialog = false;
-          resetForm();
-        }}
-      >
+    <div class="flex flex-col-reverse gap-2 px-6 py-4 sm:flex-row sm:justify-end">
+      <Button variant="ghost" on:click={() => (treatApplicationDialog = false)}>
         Cancel
       </Button>
       {#if selectedApplication?.currentStatus !== ApplicationStatuses.Publication}
         <Button
-          disabled={!validateForm()}
-          class="h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-50"
+          class={primaryButton}
+          disabled={!canContinue}
           on:click={() => (treatConfirmationDialog = true)}
         >
           Continue
-          <Icon icon="mdi:arrow-right" class="ml-1.5" width="1em" />
         </Button>
       {/if}
     </div>
@@ -649,132 +537,146 @@
 </Dialog.Root>
 
 <Dialog.Root bind:open={treatConfirmationDialog}>
-  <Dialog.Content
-    class="w-11/12 max-w-md p-0 overflow-hidden rounded-2xl border border-slate-200 shadow-xl bg-white"
-  >
-    <!-- Header -->
-    <div class="px-6 pt-6 pb-4 border-b border-slate-100">
-      <Dialog.Header class="space-y-1">
-        <Dialog.Title
-          class="text-lg font-semibold text-slate-900 tracking-tight"
-        >
-          Confirm Status Change
-        </Dialog.Title>
-        <Dialog.Description class="text-xs text-slate-500">
-          This action will update the application status.
-        </Dialog.Description>
-      </Dialog.Header>
-    </div>
+  <Dialog.Content class="{dialogClass} max-w-md">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>Confirm status change</Dialog.Title>
+      <Dialog.Description>
+        This action will update the application status.
+      </Dialog.Description>
+    </Dialog.Header>
 
-    <!-- Body -->
-    <div class="px-6 py-5">
-      <div
-        class="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3"
-      >
-        <div
-          class="h-9 w-9 rounded-full bg-white border border-slate-200 flex items-center justify-center shrink-0"
-        >
-          <Icon
-            icon="mdi:swap-horizontal"
-            width="1.25rem"
-            class="text-slate-600"
-          />
-        </div>
-        <div class="flex-1 min-w-0 space-y-1.5">
-          <p class="text-sm text-slate-700">Update the status to:</p>
-          {#if selectedStatus !== null}
-            <AppStatusTag value={selectedStatus} />
-          {/if}
-        </div>
+    <div class="px-6">
+      <div class="space-y-2 rounded-lg bg-muted/60 px-4 py-3">
+        <p class="text-sm text-muted-foreground">Update the status to</p>
+        {#if selectedStatus !== null}
+          <AppStatusTag value={selectedStatus} />
+        {/if}
       </div>
     </div>
 
-    <!-- Footer -->
-    <div
-      class="px-6 py-3 border-t border-slate-100 bg-slate-50/60 flex flex-col-reverse sm:flex-row sm:justify-end gap-2"
-    >
+    <div class="flex flex-col-reverse gap-2 px-6 py-4 sm:flex-row sm:justify-end">
       <Button
-        variant="outline"
-        class="h-10 rounded-lg border-slate-200 text-slate-700 hover:bg-white"
+        variant="ghost"
+        disabled={isSaving}
         on:click={() => (treatConfirmationDialog = false)}
       >
         Cancel
       </Button>
-      <Button
-        disabled={isSaving}
-        class="h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white disabled:opacity-50"
-        on:click={() => saveNewStatus()}
-      >
+      <Button class={primaryButton} disabled={isSaving} on:click={saveNewStatus}>
         {#if isSaving}
-          <Icon
-            icon="line-md:loading-twotone-loop"
-            width="1.1em"
-            height="1.1em"
-            class="mr-1.5"
-          />
+          <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
           Saving…
         {:else}
-          <Icon icon="mdi:check" class="mr-1.5" width="1em" />
           Confirm
         {/if}
       </Button>
     </div>
   </Dialog.Content>
 </Dialog.Root>
-<div class="flex flex-col h-screen">
-  {#if isDataLoading}
-    <div class="w-full h-full flex">
-      <Icon
-        class="mx-auto my-auto"
-        icon="line-md:loading-twotone-loop"
-        width="1.2rem"
-        height="1.2rem"
-      />
-    </div>
-  {:else}
-    <div class="basis-11/12 overflow-y-auto">
-      <slot />
-    </div>
-    <div class="flex justify-between p-4 basis-1/12">
-      <Button on:click={() => gotoPrevious()}>Previous</Button>
-      {#if $loggedInUser?.userRoles?.some( (x) => [UserRoles.Staff, UserRoles.Tech, UserRoles.SuperAdmin].includes(x), )}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            <Button>Treat Applications</Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content>
-            {#if canTreat}
-              <DropdownMenu.Item
-                on:click={() =>
-                  treatApplication(fileData.applicationHistory[0])}
-                >Treat New Application</DropdownMenu.Item
-              >
-            {/if}
-            {#each renewalApplications as renewal, i}
-              {#if canTreatRenewal(renewal)}
-                <DropdownMenu.Item on:click={() => treatApplication(renewal)}
-                  >Treat Renewal Application {i + 1}</DropdownMenu.Item
-                >
-              {/if}
-            {/each}
-            <!-- {#each applications as app, i}
-              <DropdownMenu.Item on:click={() => treatApplication(app)}
-                >Change Status</DropdownMenu.Item
-              >
-            {/each} -->
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-      {/if}
 
-      {#if $loggedInUser?.userRoles?.includes(UserRoles.Tech) && fileData.type === FilingType.Design}
-        <Button
-          class={canUpdate ? "block" : "hidden"}
-          on:click={() => updateApplication()}
+<AppShell>
+  <!-- 64px is the navbar height the shell positions the side menu against. -->
+  <div class="flex min-h-[calc(100dvh-64px)] flex-col bg-muted">
+    {#if isDataLoading}
+      <div
+        class="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-10 pt-4 motion-safe:animate-pulse sm:px-6"
+        role="status"
+        aria-label="Loading file"
+      >
+        <div class="h-4 w-14 rounded bg-slate-200"></div>
+        <div class="mt-6 h-8 w-64 max-w-full rounded bg-slate-200"></div>
+        <div class="mt-3 h-4 w-96 max-w-full rounded bg-slate-200"></div>
+        <div class="mt-8 h-11 w-80 max-w-full rounded-xl bg-background"></div>
+        <div class="mt-4 space-y-4">
+          <div class="h-40 rounded-xl bg-background"></div>
+          <div class="h-56 rounded-xl bg-background"></div>
+          <div class="h-40 rounded-xl bg-background"></div>
+        </div>
+      </div>
+    {:else if loadFailed}
+      <div
+        class="mx-auto flex w-full max-w-[1400px] flex-1 flex-col items-center justify-center px-4 py-16 text-center sm:px-6"
+      >
+        <p class="text-sm font-medium text-foreground">
+          This file could not be loaded
+        </p>
+        <p class="mt-1 text-sm text-muted-foreground">
+          Check the link, or try again in a moment.
+        </p>
+        <div class="mt-5 flex gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            class={surfaceButton}
+            on:click={() => window.history.back()}
+          >
+            Back
+          </Button>
+          <Button
+            size="sm"
+            class={primaryButton}
+            on:click={() => loadData(requestedId ?? null)}
+          >
+            Try again
+          </Button>
+        </div>
+      </div>
+    {:else}
+      <div
+        class="reveal-fade mx-auto w-full max-w-[1400px] flex-1 px-4 pb-10 pt-4 sm:px-6"
+      >
+        <slot />
+      </div>
+
+      <div
+        class="sticky bottom-0 z-20 bg-background/95 shadow-[0_-12px_24px_-20px_rgba(15,23,42,0.35)] backdrop-blur"
+      >
+        <div
+          class="mx-auto flex w-full max-w-[1400px] items-center justify-between gap-2 px-4 py-3 sm:px-6"
         >
-          Update Record
-        </Button>
-      {/if}
-      <Button on:click={() => gotoNext()}>Next</Button>
-    </div>
-  {/if}
-</div>
+          <Button variant="secondary" size="sm" on:click={gotoPrevious}>
+            <ChevronLeft class="mr-1 h-4 w-4" />
+            Previous
+          </Button>
+
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            {#if isStaff}
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild let:builder>
+                  <Button
+                    builders={[builder]}
+                    size="sm"
+                    class={primaryButton}
+                    disabled={treatOptions.length === 0}
+                  >
+                    Treat Applications
+                    <ChevronDown class="ml-2 h-4 w-4" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content class="border-0 shadow-lg">
+                  {#each treatOptions as option}
+                    <DropdownMenu.Item
+                      on:click={() => treatApplication(option.application)}
+                    >
+                      {option.label}
+                    </DropdownMenu.Item>
+                  {/each}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            {/if}
+            {#if canUpdateRecord}
+              <Button variant="secondary" size="sm" on:click={updateApplication}>
+                Update Record
+              </Button>
+            {/if}
+          </div>
+
+          <Button variant="secondary" size="sm" on:click={gotoNext}>
+            Next
+            <ChevronRight class="ml-1 h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+    {/if}
+  </div>
+</AppShell>

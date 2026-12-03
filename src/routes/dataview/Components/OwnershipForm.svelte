@@ -38,7 +38,7 @@
 		email?: string;
 	};
 	
-	let newCorrespondence: CorrespondenceType = {
+	let newCorrespondence: Omit<CorrespondenceType, 'id' | 'nationality'> = {
 		name: '',
 		state: '',
 		address: '',
@@ -115,7 +115,7 @@
 				fileName: poaFile.name,
 				name: poaFile.name,
 				contentType: poaFile.type,
-				data: arrayBufferToBase64(await toByteArray(poaFile))
+				data: arrayBufferToBase64((await toByteArray(poaFile)).buffer)
 			};
 
 			// Fetch old owner name
@@ -129,7 +129,8 @@
 				if (text) {
 					try {
 						const json = JSON.parse(text);
-						old_name = json[0]?.name ?? json[0]?.firstName + ' ' + json[0]?.lastName ?? 'none';
+						const fullName = [json[0]?.firstName, json[0]?.lastName].filter(Boolean).join(' ');
+						old_name = json[0]?.name ?? (fullName || 'none');
 					} catch (e) {
 						console.error('Error parsing old name:', e);
 						old_name = 'none';
@@ -189,24 +190,24 @@
 				} else if (errorResponse?.title) {
 					errorMessage = errorResponse.title;
 				} else {
-					console.error('❌ ReAssign API Error Response:', errorResponse);
+					console.error('ReAssign API Error Response:', errorResponse);
 				}
 			} catch (jsonError) {
 				try {
 					const textResponse = await response.text();
 					if (textResponse) {
-						console.error('❌ ReAssign API Error Text:', textResponse);
+						console.error('ReAssign API Error Text:', textResponse);
 						errorMessage = textResponse.substring(0, 200);
 					}
 				} catch (textError) {
-					console.error('❌ Could not read error response:', textError);
+					console.error('Could not read error response:', textError);
 				}
 			}
-			console.error('❌ ReAssign API failed:', response.status, response.statusText);
+			console.error('ReAssign API failed:', response.status, response.statusText);
 			currentView = 'error';
 		}
 	} catch (error) {
-		console.error('❌ Save error:', error);
+		console.error('Save error:', error);
 		currentView = 'error';
 	}
 	}

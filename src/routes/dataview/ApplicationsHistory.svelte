@@ -10,21 +10,12 @@
     baseURL,
     FileTypes,
     FormApplicationTypes,
-    hasValidCorrespondenceDetails,
     UserRoles,
   } from "$lib/helpers";
   import HistorySheet from "../home/components/HistorySheet.svelte";
   import { toast } from "svelte-sonner";
-  import { Toaster } from "$lib/components/ui/sonner";
-  import CorrespondenceComparison from "../updatesmade/CorrespondenceComparison.svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import * as AlertDialog from "$lib/components/ui/alert-dialog";
-  import AttachmentsComparison from "../updatesmade/AttachmentsComparison.svelte";
-  import ComparisonTable from "../updatesmade/ComparisonTable.svelte";
-  import OtherComparison from "../updatesmade/OtherComparison.svelte";
-  import { Label } from "$lib/components/ui/label";
-  import { Textarea } from "$lib/components/ui/textarea";
-  import Icon from "@iconify/svelte";
   import {
     mapDateToString,
     mapDateToStringNoDate,
@@ -35,7 +26,6 @@
     adjustmentType,
     applicationData,
     loggedInUser,
-    metaDataInfo,
     viewUpdatesMade,
   } from "$lib/store";
   import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
@@ -55,12 +45,19 @@
   import DesignMergerDialog from "./Components/DesignMergerDialog.svelte";
   import OwnershipHistoryDialog from "./Components/OwnershipHistoryDialog.svelte";
   import OfflineRenewalDialog from "./Components/OfflineRenewalDialog.svelte";
-  import AssignmentDocuments from "./AssignmentDocuments.svelte";
   import { authFetch } from "$lib/utils/authFetch";
   import { MapTradeMarkClass } from "$lib/constants";
   import CompletePaymentAction from "$lib/components/CompletePaymentAction.svelte";
   import { openLetter, LETTER_GENERIC_MESSAGE } from "$lib/utils/openLetter";
-  // import { au } from 'vitest/dist/chunks/reporters.nr4dxCkA.js';
+  import Check from "lucide-svelte/icons/check";
+  import ChevronDown from "lucide-svelte/icons/chevron-down";
+  import CircleAlert from "lucide-svelte/icons/circle-alert";
+  import Eye from "lucide-svelte/icons/eye";
+  import FileCheck from "lucide-svelte/icons/file-check";
+  import FileText from "lucide-svelte/icons/file-text";
+  import LoaderCircle from "lucide-svelte/icons/loader-circle";
+  import Upload from "lucide-svelte/icons/upload";
+  import DetailField from "./Components/DetailField.svelte";
 
   // Variables
   // ======================
@@ -68,13 +65,10 @@
   export let fileData: any;
   export let showMissingDetailsForm: () => {};
   let selectedApplication: ApplicationHistoryType | null = null;
-  $: selectedOldValue = selectedApplication?.oldValue as any;
-  $: selectedNewValue = selectedApplication?.newValue as any;
   let showStatusHistory: boolean = false;
   let historyComponent: typeof HistorySheet | null = null;
   let isNewStatusLoading: boolean = false;
   let historyData: any = {};
-  let showDataComparison: boolean = false;
   let newStatus: string | null = null;
   let showAlertDialog: boolean = false;
   let newStatusContent: number | null = null;
@@ -103,7 +97,6 @@
   let publicationError: string | null = null;
   let publicationComment = "";
   let publicationSubmitting = false;
-  let publicationApplicationId = "";
   let publicationFileId = "";
 
   // Opposition Detail Sheet State
@@ -121,23 +114,6 @@
   let withdrawalComment = "";
   let withdrawalSubmitting = false;
   let withdrawalFileId = "";
-  let withdrawalApplicationId = "";
-  let withdrawalLetterFiles: File[] = [];
-  let withdrawalSupportingFiles: File[] = [];
-
-  function handleWithdrawalFormFiles(
-    event: Event,
-    type: "letter" | "supporting",
-  ) {
-    const files = Array.from(
-      (event.currentTarget as HTMLInputElement).files ?? [],
-    );
-    if (type === "letter") {
-      withdrawalLetterFiles = [...withdrawalLetterFiles, ...files];
-    } else {
-      withdrawalSupportingFiles = [...withdrawalSupportingFiles, ...files];
-    }
-  }
 
   // Patent Assignment Modal State
   let showPatentAssignmentDialog = false;
@@ -230,15 +206,11 @@
   let designMergerStatus: number | null = null;
   let designCTCStatus: number | null = null;
   let designAmendmentStatus: number | null = null;
-  //let patentCTCStatus: number | null = null;
 
   // Appeal Requests
   let appealDocs: string[] = [];
   let showAppealRequest = false;
   const name = $loggedInUser?.firstName + " " + $loggedInUser?.lastName;
-  // let appealReason = '';
-  // let submittingAppeal = false;
-  // let isApproving = false;
 
   // ======================
   // Helper Functions
@@ -522,208 +494,6 @@
     );
   }
 
-  function dataType(): string {
-    const tableFields = ["inventors", "priorityInfo", "applicants"];
-    return tableFields.includes(selectedApplication?.fieldToChange ?? "")
-      ? "table"
-      : selectedApplication?.fieldToChange || "";
-  }
-
-  // ======================
-  // Recordal Dialog Helpers
-  // ======================
-  const hiddenKeys = new Set([
-    "id",
-    "isapproved",
-    "documenturl",
-    "authorizationletterurl",
-    "assignmentdeedurl",
-    "appealdocs",
-    "oldattachmenturl",
-    "newattachmenturl",
-    "fileid",
-  ]);
-
-  function isHiddenKey(key: string): boolean {
-    return (
-      hiddenKeys.has(key.toLowerCase()) || key.toLowerCase().endsWith("url")
-    );
-  }
-
-  function formatFieldName(key: string, stripPrefix?: string): string {
-    let cleaned = key;
-    if (
-      stripPrefix &&
-      cleaned.toLowerCase().startsWith(stripPrefix.toLowerCase())
-    ) {
-      cleaned = cleaned.slice(stripPrefix.length);
-    }
-    return cleaned
-      .replace(/([A-Z])/g, " $1")
-      .replace(/^./, (s) => s.toUpperCase())
-      .trim();
-  }
-
-  function getRecordalEntries(
-    data: any,
-    filter: (key: string) => boolean,
-  ): [string, any][] {
-    return Object.entries(data).filter(
-      ([key, value]) =>
-        value != null && value !== "" && !isHiddenKey(key) && filter(key),
-    );
-  }
-
-  // Pair old/new fields by stripping prefixes (e.g. "assignor"/"assignee" or "old"/"new").
-  // Keys starting with leftPrefix are the "left" (previous) side; keys starting with
-  // rightPrefix (if provided) are the "right" (new) side. Unprefixed keys default to
-  // the right side. Matching is done by normalizing the remaining base name.
-  // Additionally, any key ending in "2" (e.g. "applicantName2") is also treated as
-  // the previous/old value for its unsuffixed counterpart (e.g. "applicantName").
-  function formatRecordalValue(key: string, value: any) {
-    if (typeof value !== "string") return value;
-    const isDateField = /date/i.test(key);
-    if (isDateField) {
-      const parsed = new Date(value);
-      if (!isNaN(parsed.getTime())) {
-        return parsed.toLocaleDateString();
-      }
-    }
-    return value;
-  }
-
-  function flattenRecordalObject(
-    obj: any,
-    prefix: string,
-    target: Record<string, any>,
-    mappings: Record<string, string> = {},
-  ) {
-    if (!obj || typeof obj !== "object") return;
-    for (const [key, value] of Object.entries(obj)) {
-      if (value == null || value === "") continue;
-      const normalizedKey = mappings[key] ?? key;
-      target[
-        `${prefix}${normalizedKey.charAt(0).toUpperCase()}${normalizedKey.slice(1)}`
-      ] = value;
-    }
-  }
-
-  function normalizeRecordalData(
-    application: any,
-    data: any,
-  ): Record<string, any> {
-    if (!data) return {};
-    const normalized = { ...data };
-
-    if (application?.applicationType === FormApplicationTypes.Assignment) {
-      const assignment = data.assignment || {};
-      if (assignment.assignorName)
-        normalized.assignorName = assignment.assignorName;
-      if (assignment.assignorEmail)
-        normalized.assignorEmail = assignment.assignorEmail;
-      if (assignment.assignorPhone)
-        normalized.assignorPhone = assignment.assignorPhone;
-      if (assignment.assignorNationality)
-        normalized.assignorNationality = assignment.assignorNationality;
-      if (assignment.assignorAddress)
-        normalized.assignorAddress = assignment.assignorAddress;
-      if (assignment.assignorCountry)
-        normalized.assignorCountry = assignment.assignorCountry;
-      if (assignment.assigneeName)
-        normalized.assigneeName = assignment.assigneeName;
-      if (assignment.assigneeEmail)
-        normalized.assigneeEmail = assignment.assigneeEmail;
-      if (assignment.assigneePhone)
-        normalized.assigneePhone = assignment.assigneePhone;
-      if (assignment.assigneeNationality)
-        normalized.assigneeNationality = assignment.assigneeNationality;
-      if (assignment.assigneeAddress)
-        normalized.assigneeAddress = assignment.assigneeAddress;
-      if (assignment.assigneeCountry)
-        normalized.assigneeCountry = assignment.assigneeCountry;
-      if (assignment.dateOfAssignment)
-        normalized.dateOfAssignment = assignment.dateOfAssignment;
-    }
-
-    if (data.oldValue) {
-      flattenRecordalObject(data.oldValue, "old", normalized, {
-        name: "Name",
-        email: "Email",
-        phone: "Phone",
-        address: "Address",
-        country: "Country",
-        nationality: "Nationality",
-      });
-    }
-
-    if (data.newValue) {
-      flattenRecordalObject(data.newValue, "new", normalized, {
-        name: "Name",
-        email: "Email",
-        phone: "Phone",
-        address: "Address",
-        country: "Country",
-        nationality: "Nationality",
-        mergerDate: "MergerDate",
-        dateOfAssignment: "DateOfAssignment",
-        newName: "Name",
-        newAddress: "Address",
-      });
-    }
-
-    return normalized;
-  }
-
-  function pairOldNew(
-    data: any,
-    leftPrefix: string,
-    rightPrefix: string = "",
-  ): { field: string; left: any; right: any }[] {
-    if (!data) return [];
-    const entries = Object.entries(data).filter(
-      ([k, v]) => v != null && v !== "" && !isHiddenKey(k),
-    );
-    const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const order: string[] = [];
-    const map = new Map<string, { field: string; left: any; right: any }>();
-    for (const [k, v] of entries) {
-      const lower = k.toLowerCase();
-      const startsWithLeft =
-        leftPrefix.length > 0 && lower.startsWith(leftPrefix.toLowerCase());
-      const startsWithRight =
-        rightPrefix.length > 0 && lower.startsWith(rightPrefix.toLowerCase());
-      const endsWith2 = /2$/.test(k);
-      let base = k;
-      let isLeft = false;
-      if (startsWithLeft) {
-        base = k.slice(leftPrefix.length);
-        isLeft = true;
-      } else if (startsWithRight) {
-        base = k.slice(rightPrefix.length);
-        isLeft = false;
-      } else if (endsWith2) {
-        base = k.replace(/2$/, "");
-        isLeft = true;
-      }
-      const cleaned = base.replace(/^[_\s]+/, "");
-      const id = normalize(cleaned);
-      if (!id) continue;
-      if (!map.has(id)) {
-        map.set(id, {
-          field: formatFieldName(cleaned),
-          left: undefined,
-          right: undefined,
-        });
-        order.push(id);
-      }
-      const row = map.get(id)!;
-      const formattedValue = formatRecordalValue(k, v);
-      if (isLeft) row.left = formattedValue;
-      else row.right = formattedValue;
-    }
-    return order.map((id) => map.get(id)!);
-  }
-
   // ======================
   // Opposition Detail Functions
   // ======================
@@ -879,6 +649,7 @@
     } catch (error) {
       console.error("Payment check error:", error);
       showToast("error", "Failed to verify payment");
+      remita_confirmation = "failed";
     }
   }
 
@@ -970,46 +741,10 @@
   }
 
   // Specific letter generators
-  const recordalCertificate = (app: ApplicationHistoryType) =>
-    generateLetter(app, 8, 10);
   const certificate = (app: ApplicationHistoryType) =>
     generateLetter(app, 0, 3);
-  const recordalAck = (app: ApplicationHistoryType) =>
-    generateLetter(app, 2, 9);
-  const renewalAcknowledgement = (app: ApplicationHistoryType) =>
-    generateLetter(app, 1, 6);
-  const mergerAcknowledgement = (app: ApplicationHistoryType) =>
-    generateLetter(app, 8, 26);
-  const regUserAcknowledgement = (app: ApplicationHistoryType) =>
-    generateLetter(app, 7, 29);
-  const assignmentAck = (app: ApplicationHistoryType) =>
-    generateLetter(app, 5, 12);
-  const changeNameAck = (app: ApplicationHistoryType) =>
-    generateLetter(app, 9, 32);
-  const changeNameReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 9, 34);
-  const changeAddressAck = (app: ApplicationHistoryType) =>
-    generateLetter(app, 10, 31);
-  const changeAddressReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 10, 33);
-  const mergerReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 8, 25);
-  const regUsersReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 7, 28);
-  const renewalReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 1, 5);
-  const assignmentReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 5, 11);
-  const clericalUpdateReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 11, 35);
-  const newTradeReceipt = (app: ApplicationHistoryType) =>
-    generateLetter(app, 0, 37);
-  const clericalUpdateAck = (app: ApplicationHistoryType) =>
-    generateLetter(app, 11, 36);
   const renewalCertificate = (app: ApplicationHistoryType) =>
     generateLetter(app, 1, 7);
-  const certAcknowledgement = (app: ApplicationHistoryType) =>
-    generateLetter(app, 0, 21);
 
   // ======================
   // Recordal Functions
@@ -1083,9 +818,6 @@
         // id never got one saved — try asking the backend for this file's
         // records without an appId, and match the right one back by name/
         // date so old entries can still recover their real data/document.
-        console.log(
-          `🔵 DEBUG: ${endpoint} 404'd for saved id, retrying with fileId only to recover old entry`,
-        );
         try {
           const listResponse = await authFetch(
             `${baseURL}${endpoint}?fileId=${fileData.fileId}`,
@@ -1095,10 +827,6 @@
             const candidates: any[] = Array.isArray(listData)
               ? listData
               : [listData];
-            console.log(
-              "🔵 DEBUG: Candidate recordal records for recovery:",
-              candidates,
-            );
             const matchesHistory = (candidate: any) => {
               const nv = candidate?.newValue || candidate;
               const nameMatch =
@@ -1118,15 +846,7 @@
               (candidates.length === 1 ? candidates[0] : null);
             if (matched) {
               applyResponseData(matched);
-            } else {
-              console.log(
-                "🔵 DEBUG: Could not confidently match an old recordal record — nothing to recover.",
-              );
             }
-          } else {
-            console.log(
-              `🔵 DEBUG: fileId-only retry also failed (${listResponse.status}) — no way to recover this old entry.`,
-            );
           }
         } catch (recoveryError) {
           console.error("Recordal recovery attempt failed:", recoveryError);
@@ -1690,29 +1410,6 @@
     }
   }
 
-  async function validateMove(
-    application: ApplicationHistoryType,
-    letter: number,
-  ) {
-    if (!hasValidCorrespondenceDetails(fileData.correspondence)) {
-      showMissingDetailsForm();
-      return;
-    }
-
-    try {
-      await openLetter({
-        fileId: fileData?.id,
-        letterType: letter,
-        applicationId: application.id,
-      });
-    } catch (error) {
-      showToast(
-        "error",
-        error instanceof Error ? error.message : LETTER_GENERIC_MESSAGE,
-      );
-    }
-  }
-
   function viewDataUpdateApplication(application: ApplicationHistoryType) {
     viewUpdatesMade.set(application);
     adjustmentType.set(3);
@@ -1720,68 +1417,11 @@
     goto(`/updatesmade?id=${fileData.id}`);
   }
 
-  function loadMetadata(application: ApplicationHistoryType) {
-    metaDataInfo.set(application);
-    goto(`/metadata?fileId=${fileData?.id}&applicationId=${application.id}`);
-  }
-
-  async function printStatusReceipt(application: ApplicationHistoryType) {
-    try {
-      await openLetter({
-        fileId: fileData?.fileId,
-        letterType: 39,
-        applicationId: application.id,
-      });
-    } catch (error) {
-      showToast(
-        "error",
-        error instanceof Error ? error.message : LETTER_GENERIC_MESSAGE,
-      );
-    }
-  }
-
-  let getDocFileNumber = fileData.fileId;
-  let getDocPaymentId = "";
-  let getDocLoading = false;
-  let getDocResult: any = null;
-  let getDocError: string | null = null;
-  let documents: any[] = [];
-  let appId: string = "";
-
-  async function getDocuments() {
-    getDocError = null;
-    getDocResult = null;
-
-    getDocLoading = true;
-    try {
-      const response = await authFetch(
-        `${baseURL}/api/letters/GetDocuments?fileId=${encodeURIComponent(getDocFileNumber.trim())}&paymentId=${encodeURIComponent(getDocPaymentId.trim())}`,
-      );
-      if (!response.ok) {
-        const errorData = await response.json();
-        getDocError = errorData.message || "An error occurred";
-        throw new Error(getDocError ?? "An error occurred");
-        // toast(g)
-      }
-      getDocResult = await response.json();
-      if (getDocResult.documents && Array.isArray(getDocResult.documents)) {
-        documents = getDocResult.documents;
-        appId = getDocResult.applicationId;
-      } else {
-        documents = [];
-      }
-    } catch (e: any) {
-      getDocError = e.Message || e;
-    }
-    getDocLoading = false;
-  }
-
   async function openPublicationDialog(fileId: string, applicationId: string) {
     publicationLoading = true;
     publicationError = null;
     publicationDetails = null;
     publicationComment = "";
-    publicationApplicationId = applicationId;
     publicationFileId = fileId;
     showPublicationDialog = true;
     try {
@@ -1834,9 +1474,6 @@
     withdrawalDetails = null;
     withdrawalComment = "";
     withdrawalFileId = fileId;
-    withdrawalApplicationId = applicationId;
-    withdrawalLetterFiles = [];
-    withdrawalSupportingFiles = [];
     showWithdrawalDialog = true;
     try {
       const res = await authFetch(
@@ -2100,291 +1737,276 @@
       setOpen: (value) => (showPatentAmendmentDialog = value),
     });
   }
+
+  // ======================
+  // Presentation
+  // ======================
+  const primaryButton = "bg-green-700 text-white hover:bg-green-800";
+  const linkButton =
+    "gap-1.5 text-green-800 hover:bg-green-100 hover:text-green-900";
+  const dialogClass =
+    "flex max-h-[90vh] w-11/12 flex-col gap-0 overflow-hidden border-0 p-0 sm:rounded-xl";
+  const panelClass = "rounded-lg bg-muted/60 p-4";
+  const sectionLabel =
+    "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+  const inputClass =
+    "block w-full rounded-lg border-0 bg-muted px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40";
+  const headClass =
+    "h-11 whitespace-nowrap text-xs font-semibold uppercase tracking-wide";
+  const statusChip =
+    "inline-block whitespace-nowrap rounded-md px-1.5 py-1 text-xs font-semibold";
+
+  const partyFields = [
+    "Name",
+    "Email",
+    "Phone",
+    "Nationality",
+    "Address",
+    "Country",
+  ];
+  const withdrawalAttachmentGroups = [
+    {
+      title: "Withdrawal letter attachments",
+      field: "withdrawalLetterAttachments",
+      itemName: "Withdrawal Letter",
+      emptyText: "No withdrawal letter attachments",
+    },
+    {
+      title: "Supporting document attachments",
+      field: "supportingDocumentAttachments",
+      itemName: "Supporting Document",
+      emptyText: "No supporting documents",
+    },
+  ];
+
+  const recordalDecisionRoles = [
+    UserRoles.TrademarkCertification,
+    UserRoles.SuperAdmin,
+    UserRoles.Tech,
+    UserRoles.TrademarkAcceptance,
+  ];
+  const recordalDecisionTypes = [5, 7, 8, 9, 10, 11, 17, 22, 36];
+  const appealDecisionRoles = [
+    UserRoles.TrademarkAcceptance,
+    UserRoles.AppealExaminer,
+    UserRoles.Tech,
+    UserRoles.SuperAdmin,
+  ];
+
+  $: currentUserRoles = $loggedInUser?.userRoles ?? [];
+  $: canDecideRecordal =
+    recordalDecisionRoles.some((role) => currentUserRoles.includes(role)) &&
+    recordalDecisionTypes.includes(selectedApplication?.applicationType ?? -1) &&
+    (selectedApplication?.currentStatus ==
+      ApplicationStatuses.AwaitingRecordalProcess ||
+      selectedApplication?.currentStatus ==
+        ApplicationStatuses.AwaitingApproval);
+  $: reasonTooShort = reason.trim().length < 10;
+  $: canTreatAppeal = appealDecisionRoles.some((role) =>
+    currentUserRoles.includes(role),
+  );
+
+  $: oppositionStatus =
+    selectedOpposition?.status ?? selectedOpposition?.oppositionStatus;
+  $: counterStatementFiled =
+    Boolean(selectedOpposition?.hasCounterStatement) || oppositionStatus === 33;
+  $: counterStatements = (
+    (selectedOpposition?.counterStatements ?? []) as any[]
+  ).filter((c) => !c.oppositionId || c.oppositionId === selectedOpposition.id);
+  $: hasApplicantDeclaration = (
+    (selectedOpposition?.statutoryDeclarations ?? []) as any[]
+  ).some((sd) => sd.role === "applicant");
+
+  function approveSelectedRecordal() {
+    if (!selectedApplication) return;
+    switch (selectedApplication.applicationType) {
+      case 5:
+        approveAssignment(selectedApplication);
+        break;
+      case 7:
+        approveRegUser(selectedApplication);
+        break;
+      case 8:
+        approveMerger(selectedApplication);
+        break;
+      case 17:
+        approveAmendment(selectedApplication);
+        break;
+      case 9:
+      case 36:
+      case 10:
+      case 22:
+        approveChangeDataRecordal(selectedApplication);
+        break;
+      case 11:
+        approveRecordal(
+          "/api/files/ApproveClericalUpdate",
+          selectedApplication,
+          "Clerical update approved successfully",
+        );
+        break;
+    }
+  }
 </script>
 
-<Toaster />
 <AlertDialog.Root bind:open={showAlertDialog}>
-  <AlertDialog.Content
-    class="max-w-md p-0 overflow-hidden rounded-2xl border border-slate-200 shadow-xl"
-  >
-    <!-- Header -->
-    <div class="px-6 pt-6 pb-4 border-b border-slate-100">
-      <AlertDialog.Header class="space-y-1">
-        <AlertDialog.Title
-          class="text-lg font-semibold text-slate-900 tracking-tight"
+  <AlertDialog.Content class="max-w-md border-0 sm:rounded-xl">
+    <AlertDialog.Header>
+      <AlertDialog.Title>Payment confirmation</AlertDialog.Title>
+    </AlertDialog.Header>
+
+    {#if remita_confirmation === "checking"}
+      <div class="flex flex-col items-center gap-3 py-8" role="status">
+        <LoaderCircle class="h-6 w-6 text-green-700 motion-safe:animate-spin" />
+        <p class="text-sm text-muted-foreground">Verifying payment status…</p>
+      </div>
+    {:else if remita_confirmation === "success"}
+      <div class="flex flex-col items-center gap-3 py-4 text-center">
+        <span
+          class="flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-800"
         >
-          Payment Confirmation
-        </AlertDialog.Title>
-        <!-- <AlertDialog.Description class="text-xs text-slate-500">
-          Response from Remita
-        </AlertDialog.Description> -->
-      </AlertDialog.Header>
-    </div>
-
-    <!-- Body -->
-    <div class="px-6 py-5">
-      {#if remita_confirmation === "checking"}
-        <div class="flex flex-col items-center justify-center py-8 gap-3">
-          <div
-            class="h-12 w-12 rounded-full bg-slate-50 flex items-center justify-center"
-          >
-            <Icon
-              icon="line-md:loading-loop"
-              width="1.75rem"
-              height="1.75rem"
-              class="text-slate-600 animate-spin"
-            />
-          </div>
-          <p class="text-sm text-slate-600">Verifying payment status…</p>
+          <Check class="h-6 w-6" />
+        </span>
+        <div>
+          <p class="text-base font-semibold text-foreground">
+            Application updated
+          </p>
+          <p class="mt-1 text-sm text-muted-foreground">
+            The payment has been confirmed successfully.
+          </p>
         </div>
-      {:else if remita_confirmation === "success"}
-        <div class="flex flex-col items-center text-center py-6 gap-4">
-          <div
-            class="h-14 w-14 rounded-full bg-emerald-50 flex items-center justify-center ring-4 ring-emerald-100/60"
-          >
-            <Icon
-              icon="clarity:success-standard-line"
-              width="1.75rem"
-              height="1.75rem"
-              class="text-emerald-600"
-            />
-          </div>
-          <div class="space-y-1">
-            <p class="text-base font-semibold text-slate-900">
-              Application updated
+      </div>
+      <Button
+        class="w-full {primaryButton}"
+        on:click={() => (showAlertDialog = false)}
+      >
+        Close
+      </Button>
+    {:else if remita_confirmation === "verify_update"}
+      <div class="space-y-4">
+        <div
+          class="flex items-center justify-between gap-4 rounded-lg px-4 py-3 {status ===
+          '00'
+            ? 'bg-green-50'
+            : 'bg-amber-50'}"
+        >
+          <div>
+            <p class="text-xs font-medium text-muted-foreground">
+              Payment status
             </p>
-            <p class="text-xs text-slate-500">
-              The payment has been confirmed successfully.
+            <p
+              class="text-sm font-semibold {status === '00'
+                ? 'text-green-800'
+                : 'text-amber-800'}"
+            >
+              {status === "00" ? "Successful" : "Pending"}
             </p>
           </div>
+          <div class="text-right">
+            <p class="text-xs font-medium text-muted-foreground">Amount</p>
+            <p class="text-sm font-semibold tabular-nums text-foreground">
+              ₦{amount ?? ""}
+            </p>
+          </div>
+        </div>
+
+        <dl class="grid gap-3 rounded-lg bg-muted/60 px-4 py-3">
+          <DetailField label="Payment date" value={paymentDate} />
+          <DetailField label="Description" value={paymentDescription} />
+        </dl>
+
+        <div class="flex flex-col-reverse gap-2 sm:flex-row">
           <Button
+            variant="ghost"
+            class="flex-1"
             on:click={() => (showAlertDialog = false)}
-            class="w-full mt-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg h-10"
           >
-            Close
+            {showManualUpdate || updateCert ? "Cancel" : "Close"}
           </Button>
-        </div>
-      {:else if remita_confirmation === "verify_update"}
-        <div class="space-y-5">
-          <!-- Status banner -->
-          <div
-            class="flex items-center gap-3 rounded-xl px-4 py-3 border {status ===
-            '00'
-              ? 'bg-emerald-50/60 border-emerald-100'
-              : 'bg-amber-50/60 border-amber-100'}"
-          >
-            <div
-              class="h-9 w-9 rounded-full flex items-center justify-center {status ===
-              '00'
-                ? 'bg-emerald-100 text-emerald-700'
-                : 'bg-amber-100 text-amber-700'}"
-            >
-              <Icon
-                icon={status === "00"
-                  ? "mdi:check-circle-outline"
-                  : "mdi:clock-outline"}
-                width="1.25rem"
-                height="1.25rem"
-              />
-            </div>
-            <div class="flex-1 min-w-0">
-              <p class="text-xs font-medium text-slate-500">Payment Status</p>
-              <p
-                class="text-sm font-semibold {status === '00'
-                  ? 'text-emerald-700'
-                  : 'text-amber-700'}"
-              >
-                {status === "00" ? "Successful" : "Pending"}
-              </p>
-            </div>
-            <div class="text-right">
-              <p class="text-xs text-slate-500">Amount</p>
-              <p class="text-sm font-semibold text-slate-900">
-                ₦{amount ?? ""}
-              </p>
-            </div>
-          </div>
-
-          <!-- Details -->
-          <dl
-            class="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden"
-          >
-            <div class="flex items-center justify-between px-4 py-2.5">
-              <dt class="text-xs font-medium text-slate-500">Payment Date</dt>
-              <dd class="text-sm text-slate-900">{paymentDate || ""}</dd>
-            </div>
-            <div class="flex items-start justify-between gap-4 px-4 py-2.5">
-              <dt class="text-xs font-medium text-slate-500">Description</dt>
-              <dd
-                class="text-sm text-slate-900 text-right break-words max-w-[60%]"
-              >
-                {paymentDescription || ""}
-              </dd>
-            </div>
-          </dl>
-
-          <!-- Actions -->
-          <div class="flex flex-col-reverse sm:flex-row gap-2 pt-1">
-            <Button
-              on:click={() => (showAlertDialog = false)}
-              variant="outline"
-              class="flex-1 h-10 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              {showManualUpdate || updateCert ? "Cancel" : "Close"}
+          {#if showManualUpdate}
+            <Button class="flex-1 {primaryButton}" on:click={updateManual}>
+              Confirm payment
             </Button>
-            {#if showManualUpdate}
-              <Button
-                on:click={updateManual}
-                class="flex-1 h-10 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                <Icon icon="mdi:check" class="mr-1.5" width="1em" />
-                Confirm Payment
-              </Button>
-            {/if}
-            {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.Tech, UserRoles.SuperAdmin, UserRoles.User].some( (r) => $loggedInUser.userRoles.includes(r), ) && updateCert}
-              <Button
-                on:click={() =>
-                  updateCertPaymentStatus(validateRRR, fileData.fileId)}
-                class="flex-1 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white"
-              >
-                <Icon
-                  icon="mdi:certificate-outline"
-                  class="mr-1.5"
-                  width="1em"
-                />
-                Update Certificate
-              </Button>
-            {/if}
-          </div>
+          {/if}
+          {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.Tech, UserRoles.SuperAdmin, UserRoles.User].some( (r) => $loggedInUser.userRoles.includes(r), ) && updateCert}
+            <Button
+              class="flex-1 {primaryButton}"
+              on:click={() =>
+                updateCertPaymentStatus(validateRRR, fileData.fileId)}
+            >
+              Update certificate
+            </Button>
+          {/if}
         </div>
-      {/if}
-    </div>
+      </div>
+    {:else}
+      <p class="py-2 text-sm text-muted-foreground">
+        Something went wrong while checking this payment. Please try again.
+      </p>
+      <Button
+        variant="secondary"
+        class="w-full"
+        on:click={() => (showAlertDialog = false)}
+      >
+        Close
+      </Button>
+    {/if}
   </AlertDialog.Content>
 </AlertDialog.Root>
 
-<Dialog.Root bind:open={showDataComparison}>
-  <Dialog.Content class="w-11/12 max-w-4xl mx-auto my-4 h-[85vh]">
-    <Dialog.Header>
-      <Dialog.Title class="capitalize">
-        {selectedApplication?.fieldToChange?.replace(/([A-Z])/g, " $1")} Comparison
+<Dialog.Root bind:open={showRecordalDialog}>
+  <Dialog.Content class="{dialogClass} max-w-5xl">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>
+        {selectedApplication?.applicationType === 8
+          ? "Merger Information"
+          : selectedApplication?.applicationType === 7
+            ? "Registered User Information"
+            : selectedApplication?.applicationType === 9
+              ? "Change of Name Information"
+              : selectedApplication?.applicationType === 10
+                ? "Change of Address Information"
+                : selectedApplication?.applicationType === 11
+                  ? "Clerical Update Information"
+                  : selectedApplication?.applicationType === 17
+                    ? "Amendment Information"
+                    : selectedApplication?.applicationType === 5
+                      ? "Assignment Information"
+                      : selectedApplication?.applicationType === 22
+                        ? "Reclassification Information"
+                        : "Application Details"}
       </Dialog.Title>
       <Dialog.Description>
-        Changes for {mapTypeToString(selectedApplication?.applicationType || 0)}
+        {mapTypeToString(selectedApplication?.applicationType || 0)} · File
+        <span class="font-medium text-foreground">
+          {fileData?.fileId ?? "—"}
+        </span>
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="h-[calc(100%-4rem)] overflow-auto">
-      {#if dataType() === "table"}
-        <ComparisonTable
-          oldData={selectedOldValue}
-          newData={selectedNewValue}
-          type={selectedApplication?.fieldToChange ?? ""}
-        />
-      {:else if dataType() === "attachments"}
-        <AttachmentsComparison
-          oldData={selectedOldValue}
-          newData={selectedNewValue}
-        />
-      {:else if dataType() === "correspondence"}
-        <CorrespondenceComparison
-          oldData={selectedOldValue}
-          newData={selectedNewValue}
-        />
-      {:else}
-        <OtherComparison
-          oldData={selectedOldValue}
-          newData={selectedNewValue}
-          field={selectedApplication?.fieldToChange ?? ""}
-        />
-      {/if}
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root bind:open={showRecordalDialog}>
-  <Dialog.Content
-    class="w-11/12 max-w-6xl mx-auto my-4 max-h-[92vh] overflow-hidden flex flex-col border-0 shadow-lg rounded-xl bg-white"
-  >
-    <!-- Header -->
-    <div class="border-b border-slate-200 px-6 py-4">
-      <div class="flex items-start gap-3">
-        <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900"
-        >
-          <Icon
-            icon={selectedApplication?.applicationType ===
-            FormApplicationTypes.Assignment
-              ? "mdi:swap-horizontal"
-              : selectedApplication?.applicationType ===
-                  FormApplicationTypes.Merger
-                ? "mdi:merge"
-                : selectedApplication?.applicationType ===
-                    FormApplicationTypes.ClericalUpdate
-                  ? "mdi:pencil-outline"
-                  : selectedApplication?.applicationType ===
-                      FormApplicationTypes.Amendment
-                    ? "mdi:file-edit-outline"
-                    : selectedApplication?.applicationType ===
-                        FormApplicationTypes.Reclassification
-                      ? "mdi:tag-multiple-outline"
-                      : "mdi:file-document-outline"}
-            width="1.3em"
-            class="text-white"
-          />
-        </div>
-        <div class="flex-1 min-w-0">
-          <Dialog.Title class="text-lg font-semibold text-slate-900">
-            {selectedApplication?.applicationType === 8
-              ? "Merger Information"
-              : selectedApplication?.applicationType === 7
-                ? "Registered User Information"
-                : selectedApplication?.applicationType === 9
-                  ? "Change of Name Information"
-                  : selectedApplication?.applicationType === 10
-                    ? "Change of Address Information"
-                    : selectedApplication?.applicationType === 11
-                      ? "Clerical Update Information"
-                      : selectedApplication?.applicationType === 17
-                        ? "Amendment Information"
-                        : selectedApplication?.applicationType === 5
-                          ? "Assignment Information"
-                          : selectedApplication?.applicationType === 22
-                            ? "Reclassification Information"
-                            : "Application Details"}
-          </Dialog.Title>
-          <Dialog.Description class="text-xs text-slate-600 mt-1">
-            {mapTypeToString(selectedApplication?.applicationType || 0)} • File ID:
-            <span class="font-medium text-slate-900"
-              >{fileData?.fileId ?? "—"}</span
-            >
-          </Dialog.Description>
-        </div>
-      </div>
-    </div>
-
-    <!-- Body -->
-    <div class="flex-1 overflow-y-auto px-6 py-4">
+    <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-2">
       {#if recordalLoading}
-        <div class="flex flex-col items-center justify-center h-40 gap-2">
-          <Icon
-            icon="line-md:loading-loop"
-            width="2rem"
-            height="2rem"
-            class="animate-spin text-slate-300"
+        <div
+          class="flex h-40 flex-col items-center justify-center gap-3"
+          role="status"
+        >
+          <LoaderCircle
+            class="h-6 w-6 text-green-700 motion-safe:animate-spin"
           />
-          <p class="text-xs text-slate-500">Loading application data</p>
+          <p class="text-sm text-muted-foreground">Loading application data</p>
         </div>
       {:else if recordalData}
-        <div class="space-y-6">
-          <section class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <div class="flex items-center justify-between gap-4">
-              <div>
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Form Header
-                </p>
-                <p class="text-sm text-slate-700 mt-1">
+        {@const recordalAttachments =
+          getAssignmentAttachmentEntries(recordalData)}
+        {@const recordalAppealDocs = Array.isArray(recordalData.appealDocs)
+          ? recordalData.appealDocs
+          : []}
+        <div class="space-y-4">
+          <section class={panelClass}>
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div class="min-w-0">
+                <p class={sectionLabel}>Form header</p>
+                <p class="mt-1 text-sm font-medium text-foreground">
                   {recordalData.oldValue?.title ||
                     recordalData.newValue?.title ||
                     fileData?.titleOfTradeMark ||
@@ -2393,1167 +2015,670 @@
                     "—"}
                 </p>
               </div>
-              <div class="text-right text-xs text-slate-500">
-                <div>File ID: {fileData?.fileId ?? "—"}</div>
-                <div>
-                  Type: {recordalData.oldValue?.fileType ||
-                    recordalData.newValue?.fileType ||
-                    "—"}
-                </div>
-              </div>
+              <p class="text-xs text-muted-foreground">
+                Type: {recordalData.oldValue?.fileType ||
+                  recordalData.newValue?.fileType ||
+                  "—"}
+              </p>
             </div>
-            <div class="grid grid-cols-1 gap-4 mt-4 md:grid-cols-2">
-              <div class="space-y-3">
-                <div>
-                  <div class="text-xs text-slate-500">File Number</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.fileNumber ||
-                      fileData?.fileId ||
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">Product Class</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.productClass ??
-                      fileData?.trademarkClass ??
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">RTM Number</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.rtmNumber || "—"}
-                  </div>
-                </div>
+            <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+              <DetailField
+                label="File number"
+                value={recordalData.oldValue?.fileNumber || fileData?.fileId}
+              />
+              <DetailField
+                label="Product class"
+                value={recordalData.oldValue?.productClass ??
+                  fileData?.trademarkClass}
+              />
+              <DetailField
+                label="RTM number"
+                value={recordalData.oldValue?.rtmNumber}
+              />
+              <DetailField
+                label="Current applicant"
+                value={recordalData.oldValue?.name ||
+                  fileData?.applicants?.[0]?.name ||
+                  fileData?.correspondence?.name}
+              />
+              <DetailField
+                label="Email"
+                value={recordalData.oldValue?.email ||
+                  fileData?.applicants?.[0]?.email ||
+                  fileData?.correspondence?.email}
+              />
+              <DetailField
+                label="Phone"
+                value={recordalData.oldValue?.phone ||
+                  fileData?.applicants?.[0]?.phone ||
+                  fileData?.correspondence?.phone}
+              />
+              <DetailField
+                label="Country"
+                value={recordalData.oldValue?.country ||
+                  fileData?.applicants?.[0]?.country}
+              />
+              <DetailField
+                label="Nationality"
+                value={recordalData.oldValue?.nationality ||
+                  fileData?.correspondence?.nationality}
+              />
+              <div class="sm:col-span-2 lg:col-span-3">
+                <DetailField
+                  label="Address"
+                  value={recordalData.oldValue?.address ||
+                    fileData?.applicants?.[0]?.address ||
+                    fileData?.correspondence?.address}
+                />
               </div>
-              <div class="space-y-3">
-                <div>
-                  <div class="text-xs text-slate-500">Current Applicant</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.name ||
-                      fileData?.applicants?.[0]?.name ||
-                      fileData?.correspondence?.name ||
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">Email</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.email ||
-                      fileData?.applicants?.[0]?.email ||
-                      fileData?.correspondence?.email ||
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">Phone</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.phone ||
-                      fileData?.applicants?.[0]?.phone ||
-                      fileData?.correspondence?.phone ||
-                      "—"}
-                  </div>
-                </div>
-              </div>
-              <div class="space-y-3 md:col-span-2">
-                <div>
-                  <div class="text-xs text-slate-500">Address</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.address ||
-                      fileData?.applicants?.[0]?.address ||
-                      fileData?.correspondence?.address ||
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">Country</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.country ||
-                      fileData?.applicants?.[0]?.country ||
-                      "—"}
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs text-slate-500">Nationality</div>
-                  <div class="text-sm text-slate-900">
-                    {recordalData.oldValue?.nationality ||
-                      fileData?.correspondence?.nationality ||
-                      "—"}
-                  </div>
-                </div>
-              </div>
-            </div>
+            </dl>
           </section>
 
-          <section class="grid gap-6 lg:grid-cols-2">
-            {#if selectedApplication?.applicationType === FormApplicationTypes.Assignment}
-              <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Assignor
-                </p>
-                <div class="mt-4 space-y-3 text-sm text-slate-900">
-                  <div>
-                    <div class="text-xs text-slate-500">Name</div>
-                    <div>
-                      {recordalData.assignment?.assignorName ||
-                        recordalData.oldValue?.name ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Email</div>
-                    <div>
-                      {recordalData.assignment?.assignorEmail ||
-                        recordalData.oldValue?.email ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Phone</div>
-                    <div>
-                      {recordalData.assignment?.assignorPhone ||
-                        recordalData.oldValue?.phone ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Nationality</div>
-                    <div>
-                      {recordalData.assignment?.assignorNationality ||
-                        recordalData.oldValue?.nationality ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Address</div>
-                    <div>
-                      {recordalData.assignment?.assignorAddress ||
-                        recordalData.oldValue?.address ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Country</div>
-                    <div>
-                      {recordalData.assignment?.assignorCountry ||
-                        recordalData.oldValue?.country ||
-                        "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Assignee / New Value
-                </p>
-                <div class="mt-4 space-y-3 text-sm text-slate-900">
-                  <div>
-                    <div class="text-xs text-slate-500">Name</div>
-                    <div>
-                      {recordalData.assignment?.assigneeName ||
-                        recordalData.newValue?.assigneeName ||
-                        recordalData.newValue?.name ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Email</div>
-                    <div>
-                      {recordalData.assignment?.assigneeEmail ||
-                        recordalData.newValue?.assigneeEmail ||
-                        recordalData.newValue?.email ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Phone</div>
-                    <div>
-                      {recordalData.assignment?.assigneePhone ||
-                        recordalData.newValue?.assigneePhone ||
-                        recordalData.newValue?.phone ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Nationality</div>
-                    <div>
-                      {recordalData.assignment?.assigneeNationality ||
-                        recordalData.newValue?.assigneeNationality ||
-                        recordalData.newValue?.nationality ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Address</div>
-                    <div>
-                      {recordalData.assignment?.assigneeAddress ||
-                        recordalData.newValue?.assigneeAddress ||
-                        recordalData.newValue?.address ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Country</div>
-                    <div>
-                      {recordalData.assignment?.assigneeCountry ||
-                        recordalData.newValue?.assigneeCountry ||
-                        recordalData.newValue?.country ||
-                        "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Date of Assignment</div>
-                    <div>
-                      {recordalData.assignment?.dateOfAssignment ||
-                        recordalData.newValue?.dateOfAssignment ||
-                        "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {:else if selectedApplication?.applicationType === FormApplicationTypes.RegisteredUser || selectedApplication?.applicationType === FormApplicationTypes.Merger}
-              <div
-                class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-2"
-              >
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  {selectedApplication?.applicationType ===
-                  FormApplicationTypes.Merger
-                    ? "Merger"
-                    : "Registered User"} Details
-                </p>
-                <div
-                  class="mt-4 grid gap-4 md:grid-cols-2 text-sm text-slate-900"
-                >
-                  <div>
-                    <div class="text-xs text-slate-500">Name</div>
-                    <div>{recordalData.newValue?.name || "—"}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Email</div>
-                    <div>{recordalData.newValue?.email || "—"}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Phone</div>
-                    <div>{recordalData.newValue?.phone || "—"}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">Nationality</div>
-                    <div>{recordalData.newValue?.nationality || "—"}</div>
-                  </div>
-                  <div class="md:col-span-2">
-                    <div class="text-xs text-slate-500">Address</div>
-                    <div>{recordalData.newValue?.address || "—"}</div>
-                  </div>
-                  {#if selectedApplication?.applicationType === FormApplicationTypes.Merger}
-                    <div class="md:col-span-2">
-                      <div class="text-xs text-slate-500">Merger Date</div>
-                      <div>{recordalData.newValue?.mergerDate || "—"}</div>
-                    </div>
-                  {/if}
-                </div>
-              </div>
-            {:else if selectedApplication?.applicationType === FormApplicationTypes.ChangeOfName}
-              <div
-                class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-2"
-              >
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Change of Name Details
-                </p>
-                <div class="mt-4 space-y-4 text-sm text-slate-900">
-                  <div>
-                    <div class="text-xs text-slate-500">Current Name</div>
-                    <div>{recordalData.oldValue?.name || "—"}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">New Name</div>
-                    <div>
-                      {recordalData.newValue?.newName ||
-                        recordalData.newValue?.name ||
-                        "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {:else if selectedApplication?.applicationType === FormApplicationTypes.ChangeOfAddress}
-              <div
-                class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-2"
-              >
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Change of Address Details
-                </p>
-                <div class="mt-4 space-y-4 text-sm text-slate-900">
-                  <div>
-                    <div class="text-xs text-slate-500">Current Address</div>
-                    <div>{recordalData.oldValue?.address || "—"}</div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">New Address</div>
-                    <div>
-                      {recordalData.newValue?.newAddress ||
-                        recordalData.newValue?.address ||
-                        "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {:else if selectedApplication?.applicationType === FormApplicationTypes.Reclassification}
-              {@const reclassification =
-                getReclassificationDetails(recordalData)}
-              <div
-                class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-2"
-              >
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Reclassification Details
-                </p>
-                <div
-                  class="mt-4 grid gap-4 md:grid-cols-2 text-sm text-slate-900"
-                >
-                  <div>
-                    <div class="text-xs text-slate-500">Current Class</div>
-                    <div>
-                      {formatTrademarkClass(
-                        reclassification.currentClass,
-                        reclassification.currentClassDescription,
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">New Class</div>
-                    <div>
-                      {formatTrademarkClass(
-                        reclassification.newClass,
-                        reclassification.newClassDescription,
-                      )}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">
-                      Current Specification
-                    </div>
-                    <div class="whitespace-pre-line">
-                      {reclassification.currentSpecification ?? "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div class="text-xs text-slate-500">New Specification</div>
-                    <div class="whitespace-pre-line">
-                      {reclassification.newSpecification ?? "—"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            {:else}
-              <div
-                class="rounded-xl border border-slate-200 bg-slate-50 p-4 lg:col-span-2"
-              >
-                <p
-                  class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-                >
-                  Recordal Details
-                </p>
-                <div class="mt-4 space-y-3 text-sm text-slate-900">
-                  {#each Object.entries(recordalData.newValue || {}) as [key, value]}
-                    <div class="grid grid-cols-2 gap-4">
-                      <div class="text-xs text-slate-500">{key}</div>
-                      <div>{value}</div>
-                    </div>
+          {#if selectedApplication?.applicationType === FormApplicationTypes.Assignment}
+            <div class="grid gap-4 lg:grid-cols-2">
+              <section class={panelClass}>
+                <p class={sectionLabel}>Assignor</p>
+                <dl class="mt-4 grid gap-3">
+                  {#each partyFields as field}
+                    <DetailField
+                      label={field}
+                      value={recordalData.assignment?.[`assignor${field}`] ||
+                        recordalData.oldValue?.[field.toLowerCase()]}
+                    />
                   {/each}
+                </dl>
+              </section>
+              <section class={panelClass}>
+                <p class={sectionLabel}>Assignee / new value</p>
+                <dl class="mt-4 grid gap-3">
+                  {#each partyFields as field}
+                    <DetailField
+                      label={field}
+                      value={recordalData.assignment?.[`assignee${field}`] ||
+                        recordalData.newValue?.[`assignee${field}`] ||
+                        recordalData.newValue?.[field.toLowerCase()]}
+                    />
+                  {/each}
+                  <DetailField
+                    label="Date of assignment"
+                    value={recordalData.assignment?.dateOfAssignment ||
+                      recordalData.newValue?.dateOfAssignment}
+                  />
+                </dl>
+              </section>
+            </div>
+          {:else if selectedApplication?.applicationType === FormApplicationTypes.RegisteredUser || selectedApplication?.applicationType === FormApplicationTypes.Merger}
+            <section class={panelClass}>
+              <p class={sectionLabel}>
+                {selectedApplication?.applicationType ===
+                FormApplicationTypes.Merger
+                  ? "Merger"
+                  : "Registered user"} details
+              </p>
+              <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                <DetailField label="Name" value={recordalData.newValue?.name} />
+                <DetailField
+                  label="Email"
+                  value={recordalData.newValue?.email}
+                />
+                <DetailField
+                  label="Phone"
+                  value={recordalData.newValue?.phone}
+                />
+                <DetailField
+                  label="Nationality"
+                  value={recordalData.newValue?.nationality}
+                />
+                <div class="sm:col-span-2">
+                  <DetailField
+                    label="Address"
+                    value={recordalData.newValue?.address}
+                  />
                 </div>
-              </div>
-            {/if}
-          </section>
+                {#if selectedApplication?.applicationType === FormApplicationTypes.Merger}
+                  <DetailField
+                    label="Merger date"
+                    value={recordalData.newValue?.mergerDate}
+                  />
+                {/if}
+              </dl>
+            </section>
+          {:else if selectedApplication?.applicationType === FormApplicationTypes.ChangeOfName}
+            <section class={panelClass}>
+              <p class={sectionLabel}>Change of name details</p>
+              <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                <DetailField
+                  label="Current name"
+                  value={recordalData.oldValue?.name}
+                />
+                <DetailField
+                  label="New name"
+                  value={recordalData.newValue?.newName ||
+                    recordalData.newValue?.name}
+                />
+              </dl>
+            </section>
+          {:else if selectedApplication?.applicationType === FormApplicationTypes.ChangeOfAddress}
+            <section class={panelClass}>
+              <p class={sectionLabel}>Change of address details</p>
+              <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                <DetailField
+                  label="Current address"
+                  value={recordalData.oldValue?.address}
+                />
+                <DetailField
+                  label="New address"
+                  value={recordalData.newValue?.newAddress ||
+                    recordalData.newValue?.address}
+                />
+              </dl>
+            </section>
+          {:else if selectedApplication?.applicationType === FormApplicationTypes.Reclassification}
+            {@const reclassification =
+              getReclassificationDetails(recordalData)}
+            <section class={panelClass}>
+              <p class={sectionLabel}>Reclassification details</p>
+              <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                <DetailField
+                  label="Current class"
+                  value={formatTrademarkClass(
+                    reclassification.currentClass,
+                    reclassification.currentClassDescription,
+                  )}
+                />
+                <DetailField
+                  label="New class"
+                  value={formatTrademarkClass(
+                    reclassification.newClass,
+                    reclassification.newClassDescription,
+                  )}
+                />
+                <DetailField label="Current specification">
+                  <span class="whitespace-pre-line">
+                    {reclassification.currentSpecification ?? "—"}
+                  </span>
+                </DetailField>
+                <DetailField label="New specification">
+                  <span class="whitespace-pre-line">
+                    {reclassification.newSpecification ?? "—"}
+                  </span>
+                </DetailField>
+              </dl>
+            </section>
+          {:else}
+            <section class={panelClass}>
+              <p class={sectionLabel}>Recordal details</p>
+              <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                {#each Object.entries(recordalData.newValue || {}) as [key, value]}
+                  <DetailField label={key}>{value}</DetailField>
+                {/each}
+              </dl>
+            </section>
+          {/if}
 
-          <section class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p
-              class="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500"
-            >
-              Attachments
-            </p>
-            <div class="mt-3 flex flex-wrap gap-2">
-              {#each getAssignmentAttachmentEntries(recordalData) as attachment}
-                <Button
-                  on:click={() => window.open(attachment.url, "_blank")}
-                  variant="outline"
-                  size="sm"
-                  class="gap-1 text-xs border-slate-300 hover:bg-slate-50"
-                >
-                  <Icon
-                    icon="mdi:file-document-outline"
-                    width="1em"
-                  />{attachment.label}
-                </Button>
-              {/each}
-
-              {#if recordalData.appealDocs && Array.isArray(recordalData.appealDocs)}
-                {#each recordalData.appealDocs as docUrl, index}
+          <section class={panelClass}>
+            <p class={sectionLabel}>Attachments</p>
+            {#if recordalAttachments.length || recordalAppealDocs.length}
+              <div class="mt-3 flex flex-wrap gap-2">
+                {#each recordalAttachments as attachment}
                   <Button
-                    on:click={() => window.open(docUrl, "_blank")}
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
-                    class="gap-1 text-xs border-slate-300 hover:bg-slate-50"
+                    class="gap-1.5 bg-background hover:bg-background/60"
+                    on:click={() => window.open(attachment.url, "_blank")}
                   >
-                    <Icon icon="mdi:file-document-outline" width="1em" />Appeal {index +
-                      1}
+                    <FileText class="h-4 w-4" />
+                    {attachment.label}
                   </Button>
                 {/each}
-              {/if}
-            </div>
+                {#each recordalAppealDocs as docUrl, index}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="gap-1.5 bg-background hover:bg-background/60"
+                    on:click={() => window.open(docUrl, "_blank")}
+                  >
+                    <FileText class="h-4 w-4" />
+                    Appeal {index + 1}
+                  </Button>
+                {/each}
+              </div>
+            {:else}
+              <p class="mt-3 text-sm text-muted-foreground">No attachments</p>
+            {/if}
           </section>
         </div>
       {:else}
-        <div class="flex flex-col items-center justify-center h-40 gap-2">
-          <Icon
-            icon="mdi:file-alert-outline"
-            class="text-slate-300"
-            width="2.5rem"
-            height="2.5rem"
-          />
-          <p class="text-xs text-slate-400">No application data available</p>
-        </div>
+        <p class="py-12 text-center text-sm text-muted-foreground">
+          No application data available
+        </p>
       {/if}
 
-      <!-- Decision Reason -->
-      {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.TrademarkCertification, UserRoles.SuperAdmin, UserRoles.Tech, UserRoles.TrademarkAcceptance].some( (r) => $loggedInUser.userRoles.includes(r), )}
-        {#if [5, 7, 8, 9, 10, 11, 17, 22, 36].includes(selectedApplication?.applicationType ?? -1) && (selectedApplication?.currentStatus == ApplicationStatuses.AwaitingRecordalProcess || selectedApplication?.currentStatus == ApplicationStatuses.AwaitingApproval)}
-          <div class="mt-4 pt-4 border-t border-slate-200">
-            <Label
-              for="approval-reason"
-              class="text-xs font-semibold text-slate-900 block mb-2"
-            >
-              Decision Reason <span class="text-red-500">*</span>
-            </Label>
-            <Textarea
-              id="approval-reason"
-              class="w-full rounded border border-slate-200 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 text-slate-900 placeholder:text-slate-400 min-h-20 px-3 py-2 text-xs resize-none"
-              placeholder="Provide detailed reason..."
-              bind:value={reason}
-            />
-            {#if reason && reason.trim().length > 0 && reason.trim().length < 10}
-              <p class="text-xs text-red-600 mt-1.5 flex items-center gap-1">
-                <Icon icon="mdi:alert-circle" width="14" />
-                Minimum 10 characters required
-              </p>
-            {/if}
-          </div>
-        {/if}
+      {#if canDecideRecordal}
+        <div class="mt-4 space-y-2">
+          <label class={sectionLabel} for="approval-reason">
+            Decision reason
+          </label>
+          <textarea
+            id="approval-reason"
+            class="{inputClass} min-h-20 resize-none"
+            placeholder="Provide detailed reason..."
+            bind:value={reason}
+          ></textarea>
+          {#if reason.trim().length > 0 && reasonTooShort}
+            <p class="flex items-center gap-1.5 text-xs text-red-600">
+              <CircleAlert class="h-3.5 w-3.5" />
+              Minimum 10 characters required
+            </p>
+          {/if}
+        </div>
       {/if}
     </div>
 
-    <!-- Footer -->
-    <div
-      class="border-t border-slate-200 px-6 py-3 flex flex-wrap gap-2 justify-end"
-    >
-      {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.TrademarkCertification, UserRoles.SuperAdmin, UserRoles.Tech, UserRoles.TrademarkAcceptance].some( (r) => $loggedInUser.userRoles.includes(r), )}
-        {#if [5, 7, 8, 9, 10, 11, 22, 36, 17].includes(selectedApplication?.applicationType ?? -1) && (selectedApplication?.currentStatus == ApplicationStatuses.AwaitingRecordalProcess || selectedApplication?.currentStatus == ApplicationStatuses.AwaitingApproval)}
-          <Button
-            on:click={() => {
-              if (!reason || reason.trim().length < 10) {
-                showToast(
-                  "error",
-                  "Please provide a detailed reason (at least 10 characters)",
-                );
-                return;
-              }
-              switch (selectedApplication?.applicationType) {
-                case 5:
-                  approveAssignment(selectedApplication);
-                  break;
-                case 7:
-                  approveRegUser(selectedApplication);
-                  break;
-                case 8:
-                  approveMerger(selectedApplication);
-                  break;
-                case 17:
-                  approveAmendment(selectedApplication);
-                  break;
-                case 9:
-                case 36:
-                case 10:
-                case 22:
-                  approveChangeDataRecordal(selectedApplication);
-                  break;
-                case 11:
-                  approveRecordal(
-                    "/api/files/ApproveClericalUpdate",
-                    selectedApplication,
-                    "Clerical update approved successfully",
-                  );
-                  break;
-              }
-            }}
-            disabled={!reason || reason.trim().length < 10}
-            class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded transition-colors"
-          >
-            <Icon icon="mdi:check" class="mr-1" width="1em" />
-            Approve
-          </Button>
-          <Button
-            on:click={() => {
-              if (!reason || reason.trim().length < 10) {
-                showToast(
-                  "error",
-                  "Please provide a detailed reason (at least 10 characters)",
-                );
-                return;
-              }
-              if (selectedApplication) denyRecordal(selectedApplication);
-            }}
-            disabled={!reason || reason.trim().length < 10}
-            class="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded transition-colors"
-          >
-            <Icon icon="mdi:close" class="mr-1" width="1em" />
-            Deny
-          </Button>
-        {/if}
-      {/if}
-
+    <div class="flex flex-wrap justify-end gap-2 px-6 py-4">
       <Button
+        variant="ghost"
         on:click={() => {
           showRecordalDialog = false;
           reason = "";
         }}
-        variant="outline"
-        class="text-xs font-medium border-slate-300 text-slate-700 hover:bg-slate-50 px-4 py-2 rounded transition-colors"
       >
         Close
       </Button>
+      {#if canDecideRecordal}
+        <Button
+          variant="destructive"
+          disabled={reasonTooShort}
+          on:click={() => {
+            if (selectedApplication) denyRecordal(selectedApplication);
+          }}
+        >
+          Deny
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={reasonTooShort}
+          on:click={approveSelectedRecordal}
+        >
+          Approve
+        </Button>
+      {/if}
     </div>
   </Dialog.Content>
 </Dialog.Root>
 
 <Dialog.Root bind:open={showAppealRequest}>
-  <Dialog.Content class="w-11/12 max-w-4xl mx-auto my-4 max-h-[90vh]">
-    <Dialog.Header>
-      <Dialog.Title>Treat Appeal Request</Dialog.Title>
-      <Dialog.Description
-        >Review the appeal documents and provide your decision</Dialog.Description
-      >
+  <Dialog.Content class="{dialogClass} max-w-2xl">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>Treat appeal request</Dialog.Title>
+      <Dialog.Description>
+        Review the appeal documents and provide your decision
+      </Dialog.Description>
     </Dialog.Header>
 
-    {#if recordalLoading}
-      <div class="flex justify-center items-center h-64">
-        <Icon
-          icon="line-md:loading-loop"
-          width="2.5rem"
-          height="2.5rem"
-          class="animate-spin"
-        />
-      </div>
-    {:else if appealDocs}
-      <div class="overflow-auto max-h-[60vh] p-4 space-y-4">
-        <!-- Appeal Documents Section -->
-        <div class="border rounded-lg p-4 space-y-2">
-          <h3 class="font-semibold text-sm text-gray-700">Appeal Documents</h3>
-          <div class="flex flex-wrap gap-2">
+    <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-2">
+      <section class={panelClass}>
+        <p class={sectionLabel}>Appeal documents</p>
+        {#if appealDocs.length}
+          <div class="mt-3 flex flex-wrap gap-2">
             {#each appealDocs as docUrl, index}
               <Button
+                variant="ghost"
+                size="sm"
+                class="gap-1.5 bg-background hover:bg-background/60"
                 on:click={() => window.open(docUrl, "_blank")}
-                variant="outline"
-                class="flex items-center gap-1"
               >
-                <Icon icon="mdi:file-document-outline" />
-                View Appeal Document {index + 1}
+                <FileText class="h-4 w-4" />
+                View appeal document {index + 1}
               </Button>
             {/each}
           </div>
-        </div>
+        {:else}
+          <p class="mt-3 text-sm text-muted-foreground">No appeal documents</p>
+        {/if}
+      </section>
 
-        <!-- Reason Text Box -->
-        <div class="border rounded-lg p-4 space-y-2">
-          <label for="reason" class="block font-semibold text-sm text-gray-700">
-            Reason for Decision <span class="text-red-500">*</span>
-          </label>
-          <textarea
-            id="reason"
-            bind:value={appealReason}
-            placeholder="Provide a detailed reason for approving or denying this appeal. This will be recorded in the system."
-            rows="5"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-            disabled={submittingAppeal}
-          />
-          {#if appealReasonError}
-            <p class="text-red-500 text-xs mt-1 flex items-center gap-1">
-              <Icon icon="mdi:alert-circle" width="14" height="14" />
-              {appealReasonError}
-            </p>
-          {/if}
-        </div>
-        {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.TrademarkAcceptance, UserRoles.AppealExaminer, UserRoles.Tech, UserRoles.SuperAdmin].some( (r) => $loggedInUser.userRoles.includes(r), )}
-          <!-- Action Buttons -->
-          <div class="flex gap-3 justify-end pt-2 border-t">
-            <Button
-              on:click={() => {
-                showAppealRequest = false;
-                appealReason = "";
-                appealReasonError = "";
-              }}
-              variant="outline"
-              disabled={submittingAppeal}
-            >
-              Cancel
-            </Button>
-            <Button
-              on:click={() => {
-                if (selectedApplication) handleDenyAppeal(selectedApplication);
-              }}
-              variant="destructive"
-              disabled={submittingAppeal || !appealReason?.trim()}
-              class="flex items-center gap-2"
-            >
-              {#if submittingAppeal && !isApproving}
-                <Icon icon="line-md:loading-loop" class="animate-spin" />
-                Denying...
-              {:else}
-                <Icon icon="mdi:close-circle-outline" />
-                Deny Appeal
-              {/if}
-            </Button>
-            <Button
-              on:click={() => {
-                if (selectedApplication)
-                  handleApproveAppeal(selectedApplication);
-              }}
-              disabled={submittingAppeal || !appealReason?.trim()}
-              class="flex items-center gap-2 bg-green-600 hover:bg-green-700"
-            >
-              {#if submittingAppeal && isApproving}
-                <Icon icon="line-md:loading-loop" class="animate-spin" />
-                Approving...
-              {:else}
-                <Icon icon="mdi:check-circle-outline" />
-                Approve Appeal
-              {/if}
-            </Button>
-          </div>
+      <div class="space-y-2">
+        <label class={sectionLabel} for="appeal-reason">
+          Reason for decision
+        </label>
+        <textarea
+          id="appeal-reason"
+          class="{inputClass} resize-none"
+          rows="5"
+          placeholder="Provide a detailed reason for approving or denying this appeal. This will be recorded in the system."
+          bind:value={appealReason}
+          disabled={submittingAppeal}
+        ></textarea>
+        {#if appealReasonError}
+          <p class="flex items-center gap-1.5 text-xs text-red-600">
+            <CircleAlert class="h-3.5 w-3.5" />
+            {appealReasonError}
+          </p>
         {/if}
       </div>
-    {:else}
-      <div class="text-center py-8">
-        <Icon
-          icon="mdi:file-alert-outline"
-          class="text-gray-400 mx-auto"
-          width="3rem"
-          height="3rem"
-        />
-        <p class="text-gray-500 mt-2">No appeal data available</p>
-      </div>
-    {/if}
+    </div>
+
+    <div class="flex flex-wrap justify-end gap-2 px-6 py-4">
+      <Button
+        variant="ghost"
+        disabled={submittingAppeal}
+        on:click={() => (showAppealRequest = false)}
+      >
+        {canTreatAppeal ? "Cancel" : "Close"}
+      </Button>
+      {#if canTreatAppeal}
+        <Button
+          variant="destructive"
+          disabled={submittingAppeal || !appealReason?.trim()}
+          on:click={() => {
+            if (selectedApplication) handleDenyAppeal(selectedApplication);
+          }}
+        >
+          {#if submittingAppeal && !isApproving}
+            <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
+            Denying...
+          {:else}
+            Deny appeal
+          {/if}
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={submittingAppeal || !appealReason?.trim()}
+          on:click={() => {
+            if (selectedApplication) handleApproveAppeal(selectedApplication);
+          }}
+        >
+          {#if submittingAppeal && isApproving}
+            <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
+            Approving...
+          {:else}
+            Approve appeal
+          {/if}
+        </Button>
+      {/if}
+    </div>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Publication Dialog -->
 <Dialog.Root bind:open={showPublicationDialog}>
-  <Dialog.Content
-    class="w-11/12 max-w-4xl mx-auto my-8 max-h-[90vh] rounded-xl shadow-lg bg-white border border-gray-200 flex flex-col"
-  >
-    <Dialog.Header class="flex-shrink-0">
-      <Dialog.Title class="text-2xl font-bold flex items-center gap-2">
-        <Icon
-          icon="mdi:certificate-outline"
-          width="1.5em"
-          height="1.5em"
-          class="text-green-600"
-        />
-        Publication Details
-      </Dialog.Title>
+  <Dialog.Content class="{dialogClass} max-w-3xl">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>Publication details</Dialog.Title>
       <Dialog.Description>
         Review and process publication application details.
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="flex-1 overflow-auto p-4">
+    <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-2">
       {#if publicationLoading}
-        <div class="flex items-center gap-2 text-green-600 py-8 justify-center">
-          <Icon
-            icon="line-md:loading-loop"
-            width="2em"
-            height="2em"
-            class="animate-spin"
+        <div
+          class="flex h-40 flex-col items-center justify-center gap-3"
+          role="status"
+        >
+          <LoaderCircle
+            class="h-6 w-6 text-green-700 motion-safe:animate-spin"
           />
-          <span>Loading publication details...</span>
-        </div>
-      {:else if publicationError}
-        <div class="text-red-500 py-8 flex items-center gap-2 justify-center">
-          <Icon icon="mdi:alert-circle-outline" width="1.5em" height="1.5em" />
-          {publicationError}
+          <p class="text-sm text-muted-foreground">
+            Loading publication details...
+          </p>
         </div>
       {:else if publicationDetails}
-        <div class="space-y-6">
-          <!-- File Information -->
-          <div class="bg-gray-100 rounded-lg p-4">
-            <h3 class="font-semibold text-lg mb-3 flex items-center gap-2">
-              <Icon icon="mdi:file-document-outline" class="text-green-600" />
-              File Information
-            </h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label class="font-semibold">File Number:</Label>
-                <p class="mt-1 p-2 bg-white rounded border">
-                  {publicationDetails.fileId ?? "N/A"}
-                </p>
-              </div>
-              <div>
-                <Label class="font-semibold">Publication Date:</Label>
-                <p class="mt-1 p-2 bg-white rounded border">
-                  {publicationDetails.publicationDate
-                    ? new Date(
-                        publicationDetails.publicationDate,
-                      ).toLocaleDateString()
-                    : "N/A"}
-                </p>
-              </div>
-            </div>
-          </div>
+        <div class="space-y-4">
+          <section class={panelClass}>
+            <p class={sectionLabel}>File information</p>
+            <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              <DetailField
+                label="File number"
+                value={publicationDetails.fileId}
+              />
+              <DetailField
+                label="Publication date"
+                value={publicationDetails.publicationDate
+                  ? new Date(
+                      publicationDetails.publicationDate,
+                    ).toLocaleDateString()
+                  : null}
+              />
+            </dl>
+          </section>
 
-          <!-- Attachments -->
-          <div class="mb-6">
-            <Label
-              for="publication-attachments"
-              class="font-semibold mb-3 block flex items-center gap-2"
-            >
-              <Icon icon="mdi:attachment" class="text-green-600" />
-              Publication Attachments:
-            </Label>
-            {#if publicationDetails.attachments && publicationDetails.attachments.length}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <section class="space-y-2">
+            <p class={sectionLabel}>Publication attachments</p>
+            {#if publicationDetails.attachments?.length}
+              <ul class="space-y-2">
                 {#each publicationDetails.attachments as attachment, index}
-                  <div
-                    class="border rounded-lg p-3 bg-gray-100 hover:bg-gray-200 transition-colors"
+                  {@const urls = Array.isArray(attachment.url)
+                    ? attachment.url
+                    : [attachment.url]}
+                  <li
+                    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/60 px-4 py-2.5"
                   >
-                    <div class="flex items-center justify-between gap-3">
-                      <div class="flex-1 min-w-0">
-                        <div class="font-medium text-gray-800 truncate">
-                          {attachment.name ||
-                            `Publication Document ${index + 1}`}
-                        </div>
-                        <div class="text-xs text-gray-500 mt-1">
-                          Document {index + 1} of {publicationDetails
-                            .attachments.length}
-                        </div>
-                      </div>
-                      <div class="flex-shrink-0">
-                        {#if Array.isArray(attachment.url)}
-                          {#each attachment.url as url, urlIndex}
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noopener"
-                              class="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-2 shadow-sm whitespace-nowrap"
-                            >
-                              <Icon
-                                icon="mdi:file-eye"
-                                width="1.2em"
-                                height="1.2em"
-                              />
-                              <span
-                                >View {attachment.url.length > 1
-                                  ? urlIndex + 1
-                                  : ""}</span
-                              >
-                            </a>
-                          {/each}
-                        {:else}
-                          <a
-                            href={attachment.url}
-                            target="_blank"
-                            rel="noopener"
-                            class="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-2 shadow-sm whitespace-nowrap"
-                          >
-                            <Icon
-                              icon="mdi:file-eye"
-                              width="1.2em"
-                              height="1.2em"
-                            />
-                            <span>View</span>
-                          </a>
-                        {/if}
-                      </div>
+                    <p class="min-w-0 truncate text-sm font-medium text-foreground">
+                      {attachment.name || `Publication Document ${index + 1}`}
+                    </p>
+                    <div class="flex flex-wrap gap-1">
+                      {#each urls as url, urlIndex}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class={linkButton}
+                          href={url}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          <Eye class="h-4 w-4" />
+                          View{urls.length > 1 ? ` ${urlIndex + 1}` : ""}
+                        </Button>
+                      {/each}
                     </div>
-                  </div>
+                  </li>
                 {/each}
-              </div>
+              </ul>
             {:else}
-              <div
-                class="text-center py-6 text-gray-500 bg-gray-50 rounded-lg border-2 border-dashed"
-              >
-                <Icon
-                  icon="mdi:file-outline"
-                  width="2em"
-                  height="2em"
-                  class="mx-auto mb-2 opacity-50"
-                />
-                <p>No attachments submitted</p>
-              </div>
+              <p class="text-sm text-muted-foreground">
+                No attachments submitted
+              </p>
             {/if}
-          </div>
+          </section>
 
-          <!-- Comment Section -->
-          <div class="mb-4">
-            <Label
-              for="publication-comment"
-              class="block font-medium mb-1 flex items-center gap-2"
-            >
-              <Icon icon="mdi:comment-text-outline" class="text-green-600" />
-              Decision Comment: <span class="text-red-500">*</span>
-            </Label>
-            <Textarea
+          <div class="space-y-2">
+            <label class={sectionLabel} for="publication-comment">
+              Decision comment
+            </label>
+            <textarea
               id="publication-comment"
-              bind:value={publicationComment}
-              rows={3}
-              class="w-full border rounded p-2 focus:ring-2 focus:ring-green-200"
+              class="{inputClass} resize-none"
+              rows="3"
               placeholder="Enter your review comment and decision reason..."
-              required
-            />
+              bind:value={publicationComment}
+            ></textarea>
           </div>
 
-          <!-- Action Buttons -->
-          <div class="flex gap-4 mt-4 justify-end">
-            <Button
-              class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded shadow disabled:opacity-50 transition"
-              on:click={() => handlePublicationDecision(true)}
-              disabled={publicationSubmitting || !publicationComment.trim()}
-            >
-              <Icon
-                icon="mdi:check-circle-outline"
-                width="1.2em"
-                height="1.2em"
-                class="inline mr-1"
-              />
-              Approve
-            </Button>
-            <Button
-              class="bg-red-600 hover:bg-red-700 text-white px-5 py-2 rounded shadow disabled:opacity-50 transition"
-              on:click={() => handlePublicationDecision(false)}
-              disabled={publicationSubmitting || !publicationComment.trim()}
-            >
-              <Icon
-                icon="mdi:close-circle-outline"
-                width="1.2em"
-                height="1.2em"
-                class="inline mr-1"
-              />
-              Reject
-            </Button>
-          </div>
+          {#if publicationError}
+            <p class="flex items-center gap-1.5 text-sm text-red-600">
+              <CircleAlert class="h-4 w-4" />
+              {publicationError}
+            </p>
+          {/if}
         </div>
+      {:else if publicationError}
+        <p
+          class="flex items-center justify-center gap-1.5 py-12 text-sm text-red-600"
+        >
+          <CircleAlert class="h-4 w-4" />
+          {publicationError}
+        </p>
       {/if}
     </div>
 
-    <Dialog.Footer
-      class="flex-shrink-0 mt-4 flex justify-end px-4 pb-4 border-t bg-gray-50"
-    >
-      <Button
-        on:click={() => (showPublicationDialog = false)}
-        variant="outline"
-      >
-        <Icon
-          icon="mdi:close"
-          width="1.2em"
-          height="1.2em"
-          class="inline mr-1"
-        />
+    <div class="flex flex-wrap justify-end gap-2 px-6 py-4">
+      <Button variant="ghost" on:click={() => (showPublicationDialog = false)}>
         Close
       </Button>
-    </Dialog.Footer>
+      {#if publicationDetails}
+        <Button
+          variant="destructive"
+          disabled={publicationSubmitting || !publicationComment.trim()}
+          on:click={() => handlePublicationDecision(false)}
+        >
+          Reject
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={publicationSubmitting || !publicationComment.trim()}
+          on:click={() => handlePublicationDecision(true)}
+        >
+          Approve
+        </Button>
+      {/if}
+    </div>
   </Dialog.Content>
 </Dialog.Root>
 
-<!-- Withdrawal Dialog -->
 <Dialog.Root bind:open={showWithdrawalDialog}>
-  <Dialog.Content
-    class="w-11/12 max-w-4xl mx-auto my-8 max-h-[90vh] rounded-xl shadow-lg bg-white border border-gray-200 flex flex-col"
-  >
-    <Dialog.Header class="flex-shrink-0">
-      <Dialog.Title class="text-2xl font-bold flex items-center gap-2">
-        <Icon
-          icon="mdi:file-remove-outline"
-          width="1.5em"
-          height="1.5em"
-          class="text-green-600"
-        />
-        Withdrawal Request Details
-      </Dialog.Title>
+  <Dialog.Content class="{dialogClass} max-w-3xl">
+    <Dialog.Header class="px-6 pb-4 pt-6">
+      <Dialog.Title>Withdrawal request details</Dialog.Title>
       <Dialog.Description>
         Review and process withdrawal application details.
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="flex-1 overflow-auto p-4">
+    <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-2">
       {#if withdrawalLoading}
-        <div class="flex items-center gap-2 text-green-600 py-8 justify-center">
-          <Icon
-            icon="line-md:loading-loop"
-            width="2em"
-            height="2em"
-            class="animate-spin"
+        <div
+          class="flex h-40 flex-col items-center justify-center gap-3"
+          role="status"
+        >
+          <LoaderCircle
+            class="h-6 w-6 text-green-700 motion-safe:animate-spin"
           />
-          <span>Loading withdrawal details...</span>
-        </div>
-      {:else if withdrawalError}
-        <div class="text-red-500 py-8 flex items-center gap-2 justify-center">
-          <Icon icon="mdi:alert-circle-outline" width="1.5em" height="1.5em" />
-          {withdrawalError}
+          <p class="text-sm text-muted-foreground">
+            Loading withdrawal details...
+          </p>
         </div>
       {:else if withdrawalDetails}
-        <div class="space-y-6">
-          <!-- File Information -->
-          <div class="bg-gray-100 rounded-lg p-4">
-            <h3 class="font-semibold text-lg mb-3 flex items-center gap-2">
-              <Icon icon="mdi:file-document-outline" class="text-green-600" />
-              File Information
-            </h3>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label class="font-semibold">File Number:</Label>
-                <p class="mt-1 p-2 bg-white rounded border">
-                  {withdrawalDetails.fileId}
-                </p>
-              </div>
-              <div>
-                <Label class="font-semibold">Withdrawal Request Date:</Label>
-                <p class="mt-1 p-2 bg-white rounded border">
-                  {withdrawalDetails.withdrawalRequestDate
-                    ? new Date(
-                        withdrawalDetails.withdrawalRequestDate,
-                      ).toLocaleString()
-                    : "N/A"}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Submitted Withdrawal Form -->
-          <div class="rounded-lg border border-slate-200 bg-white p-4">
-            <h3 class="mb-3 flex items-center gap-2 text-lg font-semibold">
-              <Icon icon="mdi:clipboard-text-outline" class="text-green-600" />
-              Submitted Withdrawal Form
-            </h3>
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <Label class="font-semibold">File Number:</Label>
-                <p class="mt-1 rounded border bg-gray-50 p-2">
-                  {withdrawalDetails.fileId || withdrawalFileId || "N/A"}
-                </p>
-              </div>
-              <div>
-                <Label class="font-semibold">File Type:</Label>
-                <p class="mt-1 rounded border bg-gray-50 p-2">
-                  {withdrawalDetails.fileType ||
-                    withdrawalDetails.fileTypes ||
-                    "N/A"}
-                </p>
-              </div>
-              <div>
-                <Label class="font-semibold">Withdrawal Request Date:</Label>
-                <p class="mt-1 rounded border bg-gray-50 p-2">
-                  {withdrawalDetails.withdrawalRequestDate
-                    ? new Date(
-                        withdrawalDetails.withdrawalRequestDate,
-                      ).toLocaleString()
-                    : "N/A"}
-                </p>
-              </div>
+        <div class="space-y-4">
+          <section class={panelClass}>
+            <p class={sectionLabel}>Submitted withdrawal form</p>
+            <dl class="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              <DetailField
+                label="File number"
+                value={withdrawalDetails.fileId || withdrawalFileId}
+              />
+              <DetailField
+                label="File type"
+                value={withdrawalDetails.fileType ||
+                  withdrawalDetails.fileTypes}
+              />
+              <DetailField
+                label="Withdrawal request date"
+                value={withdrawalDetails.withdrawalRequestDate
+                  ? new Date(
+                      withdrawalDetails.withdrawalRequestDate,
+                    ).toLocaleString()
+                  : null}
+              />
               {#if withdrawalDetails.rrr || withdrawalDetails.paymentId}
-                <div>
-                  <Label class="font-semibold">Payment Reference:</Label>
-                  <p class="mt-1 rounded border bg-gray-50 p-2">
-                    {withdrawalDetails.rrr || withdrawalDetails.paymentId}
-                  </p>
-                </div>
+                <DetailField
+                  label="Payment reference"
+                  value={withdrawalDetails.rrr || withdrawalDetails.paymentId}
+                />
               {/if}
-            </div>
-          </div>
+            </dl>
+          </section>
 
-          <!-- Withdrawal Letter Attachments -->
-          <div class="mb-6">
-            <Label class="font-semibold mb-3 block flex items-center gap-2">
-              <Icon icon="mdi:file-document" class="text-green-600" />
-              Withdrawal Letter Attachments:
-            </Label>
-            {#if getWithdrawalAttachments(withdrawalDetails, "withdrawalLetterAttachments").length}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {#each getWithdrawalAttachments(withdrawalDetails, "withdrawalLetterAttachments") as attachment, index}
-                  <div
-                    class="border rounded-lg p-3 bg-gray-100 hover:bg-gray-200 transition-colors"
-                  >
-                    <div class="flex items-center justify-between gap-3">
-                      <div class="flex-1 min-w-0">
-                        <div class="font-medium text-gray-800 truncate">
-                          {attachment.name || `Withdrawal Letter ${index + 1}`}
-                        </div>
-                        <div class="text-xs text-gray-500 mt-1">
-                          Document {index + 1}
-                        </div>
-                      </div>
-                      <div class="flex-shrink-0">
-                        {#if getWithdrawalAttachmentUrl(attachment)}
-                          <a
-                            href={getWithdrawalAttachmentUrl(attachment) ??
-                              undefined}
-                            target="_blank"
-                            rel="noopener"
-                            class="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-2 shadow-sm whitespace-nowrap"
-                          >
-                            <Icon
-                              icon="mdi:file-eye"
-                              width="1.2em"
-                              height="1.2em"
-                            />
-                            <span>View</span>
-                          </a>
-                        {/if}
-                      </div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <div
-                class="text-center py-6 text-gray-500 bg-gray-50 rounded-lg border-2 border-dashed"
-              >
-                <Icon
-                  icon="mdi:file-outline"
-                  width="2em"
-                  height="2em"
-                  class="mx-auto mb-2 opacity-50"
-                />
-                <p>No withdrawal letter attachments</p>
-              </div>
-            {/if}
-          </div>
+          {#each withdrawalAttachmentGroups as group}
+            {@const items = getWithdrawalAttachments(
+              withdrawalDetails,
+              group.field,
+            )}
+            <section class="space-y-2">
+              <p class={sectionLabel}>{group.title}</p>
+              {#if items.length}
+                <ul class="space-y-2">
+                  {#each items as attachment, index}
+                    {@const url = getWithdrawalAttachmentUrl(attachment)}
+                    <li
+                      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/60 px-4 py-2.5"
+                    >
+                      <p
+                        class="min-w-0 truncate text-sm font-medium text-foreground"
+                      >
+                        {attachment.name || `${group.itemName} ${index + 1}`}
+                      </p>
+                      {#if url}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class={linkButton}
+                          href={url}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          <Eye class="h-4 w-4" />
+                          View
+                        </Button>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {:else}
+                <p class="text-sm text-muted-foreground">{group.emptyText}</p>
+              {/if}
+            </section>
+          {/each}
 
-          <!-- Supporting Document Attachments -->
-          <div class="mb-6">
-            <Label class="font-semibold mb-3 block flex items-center gap-2">
-              <Icon icon="mdi:file-multiple" class="text-green-600" />
-              Supporting Document Attachments:
-            </Label>
-            {#if getWithdrawalAttachments(withdrawalDetails, "supportingDocumentAttachments").length}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {#each getWithdrawalAttachments(withdrawalDetails, "supportingDocumentAttachments") as attachment, index}
-                  <div
-                    class="border rounded-lg p-3 bg-gray-100 hover:bg-gray-200 transition-colors"
-                  >
-                    <div class="flex items-center justify-between gap-3">
-                      <div class="flex-1 min-w-0">
-                        <div class="font-medium text-gray-800 truncate">
-                          {attachment.name ||
-                            `Supporting Document ${index + 1}`}
-                        </div>
-                        <div class="text-xs text-gray-500 mt-1">
-                          Document {index + 1}
-                        </div>
-                      </div>
-                      <div class="flex-shrink-0">
-                        {#if getWithdrawalAttachmentUrl(attachment)}
-                          <a
-                            href={getWithdrawalAttachmentUrl(attachment) ??
-                              undefined}
-                            target="_blank"
-                            rel="noopener"
-                            class="bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-2 shadow-sm whitespace-nowrap"
-                          >
-                            <Icon
-                              icon="mdi:file-eye"
-                              width="1.2em"
-                              height="1.2em"
-                            />
-                            <span>View</span>
-                          </a>
-                        {/if}
-                      </div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else}
-              <div
-                class="text-center py-6 text-gray-500 bg-gray-50 rounded-lg border-2 border-dashed"
-              >
-                <Icon
-                  icon="mdi:file-outline"
-                  width="2em"
-                  height="2em"
-                  class="mx-auto mb-2 opacity-50"
-                />
-                <p>No supporting documents</p>
-              </div>
-            {/if}
-          </div>
-
-          <!-- Comment Section -->
-          <div class="mb-4">
-            <Label for="withdrawal-comment" class="block font-medium mb-1"
-              >Comment:</Label
-            >
-            <Textarea
+          <div class="space-y-2">
+            <label class={sectionLabel} for="withdrawal-comment">Comment</label>
+            <textarea
               id="withdrawal-comment"
-              bind:value={withdrawalComment}
-              rows={3}
-              class="w-full border rounded p-2 focus:ring-2 focus:ring-green-200"
+              class="{inputClass} resize-none"
+              rows="3"
               placeholder="Type your comment here..."
-              required
-            />
+              bind:value={withdrawalComment}
+            ></textarea>
           </div>
 
-          <!-- Action Buttons -->
-          <div class="flex gap-4 mt-4 justify-end">
-            <Button
-              class="bg-green-600 hover:bg-green-700 text-white px-5 py-2 rounded shadow disabled:opacity-50 transition"
-              on:click={() => handleWithdrawalDecision(true)}
-              disabled={withdrawalSubmitting || !withdrawalComment.trim()}
-            >
-              <Icon
-                icon="mdi:check-circle-outline"
-                width="1.2em"
-                height="1.2em"
-                class="inline mr-1"
-              />
-              Approve
-            </Button>
-            <Button
-              class="bg-red-600 hover:bg-red-700 text-white px-5 py-2 rounded shadow disabled:opacity-50 transition"
-              on:click={() => handleWithdrawalDecision(false)}
-              disabled={withdrawalSubmitting || !withdrawalComment.trim()}
-            >
-              <Icon
-                icon="mdi:close-circle-outline"
-                width="1.2em"
-                height="1.2em"
-                class="inline mr-1"
-              />
-              Reject
-            </Button>
-          </div>
+          {#if withdrawalError}
+            <p class="flex items-center gap-1.5 text-sm text-red-600">
+              <CircleAlert class="h-4 w-4" />
+              {withdrawalError}
+            </p>
+          {/if}
         </div>
+      {:else if withdrawalError}
+        <p
+          class="flex items-center justify-center gap-1.5 py-12 text-sm text-red-600"
+        >
+          <CircleAlert class="h-4 w-4" />
+          {withdrawalError}
+        </p>
       {/if}
     </div>
 
-    <Dialog.Footer class="flex-shrink-0 mt-4 flex justify-end px-4 pb-4">
-      <Button on:click={() => (showWithdrawalDialog = false)} variant="outline">
-        <Icon
-          icon="mdi:close"
-          width="1.2em"
-          height="1.2em"
-          class="inline mr-1"
-        />
+    <div class="flex flex-wrap justify-end gap-2 px-6 py-4">
+      <Button variant="ghost" on:click={() => (showWithdrawalDialog = false)}>
         Close
       </Button>
-    </Dialog.Footer>
+      {#if withdrawalDetails}
+        <Button
+          variant="destructive"
+          disabled={withdrawalSubmitting || !withdrawalComment.trim()}
+          on:click={() => handleWithdrawalDecision(false)}
+        >
+          Reject
+        </Button>
+        <Button
+          class={primaryButton}
+          disabled={withdrawalSubmitting || !withdrawalComment.trim()}
+          on:click={() => handleWithdrawalDecision(true)}
+        >
+          Approve
+        </Button>
+      {/if}
+    </div>
   </Dialog.Content>
 </Dialog.Root>
 
@@ -3678,6 +2803,7 @@
 {#if showStatusHistory}
   <svelte:component this={historyComponent} {...historyData} />
 {/if}
+
 <Sheet.Root
   bind:open={showUpdateStatusForm}
   onOpenChange={(isOpen) => {
@@ -3690,161 +2816,123 @@
 >
   <Sheet.Content
     side="right"
-    class="overflow-y-auto w-full sm:max-w-[560px] p-0 bg-white"
+    class="w-full overflow-y-auto border-0 p-0 sm:max-w-[560px]"
   >
-    <!-- Header -->
-    <div class="px-6 pt-6 pb-5 border-b border-slate-100">
-      <div class="flex items-start gap-3">
-        <div
-          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900"
-        >
-          <Icon
-            icon="mdi:swap-horizontal-bold"
-            width="1.25em"
-            class="text-white"
-          />
-        </div>
-        <div class="flex-1 min-w-0">
-          <Sheet.Title
-            class="text-lg font-semibold text-slate-900 tracking-tight"
-          >
-            Recall Application Status
-          </Sheet.Title>
-          <Sheet.Description class="text-xs text-slate-500 mt-1">
-            {mapTypeToString(selectedApplication?.applicationType ?? 0)} • Current:
-            <span class="font-medium text-slate-700">
-              {selectedApplication?.currentStatus != null
-                ? ApplicationStatuses[selectedApplication.currentStatus]
-                : "—"}
-            </span>
-          </Sheet.Description>
-        </div>
-      </div>
+    <div class="px-6 pb-5 pt-6">
+      <Sheet.Title class="text-lg font-semibold text-foreground">
+        Recall application status
+      </Sheet.Title>
+      <Sheet.Description class="mt-1 text-sm text-muted-foreground">
+        {mapTypeToString(selectedApplication?.applicationType ?? 0)} · Current:
+        <span class="font-medium text-foreground">
+          {selectedApplication?.currentStatus != null
+            ? ApplicationStatuses[selectedApplication.currentStatus]
+            : "—"}
+        </span>
+      </Sheet.Description>
 
-      <!-- Stepper -->
-      <div class="flex items-center gap-2 mt-5">
-        {#each [0, 1, 2] as step}
-          {@const current = newStatusContent ?? 0}
-          <div
-            class="h-1.5 flex-1 rounded-full transition-colors {step <= current
-              ? 'bg-slate-900'
-              : 'bg-slate-200'}"
-          />
+      <ol class="mt-5 grid grid-cols-3 gap-2">
+        {#each ["Select", "Confirm", "Done"] as label, step}
+          {@const reached = step <= (newStatusContent ?? 0)}
+          <li>
+            <div
+              class="h-1.5 rounded-full transition-colors {reached
+                ? 'bg-green-700'
+                : 'bg-muted'}"
+            ></div>
+            <p
+              class="mt-2 text-xs font-medium {reached
+                ? 'text-foreground'
+                : 'text-muted-foreground'}"
+            >
+              {label}
+            </p>
+          </li>
         {/each}
-      </div>
-      <div
-        class="flex justify-between text-[10px] uppercase tracking-wider text-slate-500 mt-2 font-medium"
-      >
-        <span class={(newStatusContent ?? 0) >= 0 ? "text-slate-900" : ""}
-          >Select</span
-        >
-        <span class={(newStatusContent ?? 0) >= 1 ? "text-slate-900" : ""}
-          >Confirm</span
-        >
-        <span class={(newStatusContent ?? 0) >= 2 ? "text-slate-900" : ""}
-          >Done</span
-        >
-      </div>
+      </ol>
     </div>
 
-    <!-- Body -->
-    <div class="px-6 py-5">
+    <div class="px-6 pb-6">
       {#if newStatusContent === null || newStatusContent === 0}
         <div class="space-y-5">
-          <div>
-            <Label
-              class="text-xs font-semibold text-slate-700 uppercase tracking-wide"
+          <div class="space-y-2">
+            <p class={sectionLabel} id="recall-status-label">New status</p>
+            <div
+              class="grid grid-cols-2 gap-2"
+              role="group"
+              aria-labelledby="recall-status-label"
             >
-              New Status
-            </Label>
-            <div class="grid grid-cols-2 gap-2 mt-2">
               {#each getAvailableStatuses(selectedApplication) as status}
-                <!-- svelte-ignore a11y-click-events-have-key-events -->
-                <!-- svelte-ignore a11y-no-static-element-interactions -->
-                <div
+                <button
+                  type="button"
+                  aria-pressed={newStatus === status}
                   on:click={() => (newStatus = status)}
-                  class="cursor-pointer select-none rounded-lg border px-3 py-2 text-xs font-medium transition-all
-                    {newStatus === status
-                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'}"
+                  class="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40 {newStatus ===
+                  status
+                    ? 'bg-green-800 text-white'
+                    : 'bg-muted text-foreground hover:bg-foreground/10'}"
                 >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="truncate">
-                      {status.replace(/([A-Z])/g, " $1").trim()}
-                    </span>
-                    {#if newStatus === status}
-                      <Icon icon="mdi:check" width="0.9em" class="shrink-0" />
-                    {/if}
-                  </div>
-                </div>
+                  <span class="truncate">
+                    {status.replace(/([A-Z])/g, " $1").trim()}
+                  </span>
+                  {#if newStatus === status}
+                    <Check class="h-3.5 w-3.5 shrink-0" />
+                  {/if}
+                </button>
               {/each}
             </div>
           </div>
 
-          <div>
-            <Label
-              for="status-reason"
-              class="text-xs font-semibold text-slate-700 uppercase tracking-wide"
-            >
-              Reason for Change
-            </Label>
-            <Textarea
+          <div class="space-y-2">
+            <label class={sectionLabel} for="status-reason">
+              Reason for change
+            </label>
+            <textarea
               id="status-reason"
-              class="mt-2 min-h-32 rounded-lg border-slate-200 focus:border-slate-400 focus:ring-1 focus:ring-slate-400 text-sm resize-none"
+              class="{inputClass} min-h-32 resize-none"
               placeholder="Provide a reason for this status change..."
               bind:value={newStatusReason}
-            />
+            ></textarea>
           </div>
 
-          <div>
-            <Label
-              for="status-attachment"
-              class="text-xs font-semibold text-slate-700 uppercase tracking-wide"
-            >
-              Supporting Attachment
-            </Label>
+          <div class="space-y-2">
+            <p class={sectionLabel}>Supporting attachment</p>
             <label
               for="status-attachment"
-              class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50/50 px-4 py-3 cursor-pointer hover:border-slate-400 hover:bg-slate-50 transition-colors"
+              class="flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-muted px-4 py-3 transition-colors hover:bg-foreground/10"
             >
-              <div class="flex items-center gap-3 min-w-0">
-                <div
-                  class="h-9 w-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center shrink-0"
-                >
-                  <Icon
-                    icon={newStatusAttachment
-                      ? "mdi:file-check-outline"
-                      : "mdi:cloud-upload-outline"}
-                    width="1.15em"
-                    class={newStatusAttachment
-                      ? "text-emerald-600"
-                      : "text-slate-500"}
-                  />
-                </div>
-                <div class="min-w-0">
-                  <p class="text-sm font-medium text-slate-900 truncate">
+              <span class="flex min-w-0 items-center gap-3">
+                {#if newStatusAttachment}
+                  <FileCheck class="h-5 w-5 shrink-0 text-green-700" />
+                {:else}
+                  <Upload class="h-5 w-5 shrink-0 text-muted-foreground" />
+                {/if}
+                <span class="min-w-0">
+                  <span
+                    class="block truncate text-sm font-medium text-foreground"
+                  >
                     {newStatusAttachment
                       ? newStatusAttachment.name
                       : "Choose a file to upload"}
-                  </p>
-                  <p class="text-xs text-slate-500">
+                  </span>
+                  <span class="block text-xs text-muted-foreground">
                     {newStatusAttachment
                       ? `${(newStatusAttachment.size / 1024).toFixed(1)} KB`
                       : "PDF, image, or document"}
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </span>
               {#if newStatusAttachment}
                 <button
                   type="button"
-                  class="text-xs text-slate-500 hover:text-red-600 shrink-0"
+                  class="shrink-0 text-xs font-medium text-muted-foreground hover:text-red-600"
                   on:click|preventDefault|stopPropagation={() =>
                     (newStatusAttachment = null)}
                 >
                   Remove
                 </button>
               {:else}
-                <span class="text-xs font-medium text-slate-700 shrink-0">
+                <span class="shrink-0 text-xs font-medium text-foreground">
                   Browse
                 </span>
               {/if}
@@ -3858,131 +2946,79 @@
           </div>
         </div>
 
-        <div class="flex justify-end gap-2 mt-6 pt-4 border-t border-slate-100">
-          <Button
-            variant="outline"
-            class="h-9 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50"
-            on:click={() => {
-              showUpdateStatusForm = false;
-              newStatusReason = null;
-              newStatus = null;
-              newStatusAttachment = null;
-            }}
-          >
+        <div class="mt-6 flex justify-end gap-2">
+          <Button variant="ghost" on:click={() => (showUpdateStatusForm = false)}>
             Cancel
           </Button>
           <Button
+            class={primaryButton}
             disabled={!newStatus ||
               !newStatusReason?.trim() ||
               !newStatusAttachment}
             on:click={() => (newStatusContent = 1)}
           >
             Continue
-            <Icon icon="mdi:arrow-right" class="ml-1.5" width="0.95em" />
           </Button>
         </div>
       {:else if newStatusContent === 1}
         <div class="space-y-5">
-          <div
-            class="flex items-start gap-3 rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-3"
-          >
-            <Icon
-              icon="mdi:alert-circle-outline"
-              width="1.25em"
-              class="text-amber-600 shrink-0 mt-0.5"
-            />
-            <p class="text-xs text-amber-800 leading-relaxed">
-              Please confirm this status change. This action will be recorded in
-              the application history.
-            </p>
-          </div>
+          <p class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Please confirm this status change. This action will be recorded in
+            the application history.
+          </p>
 
-          <dl
-            class="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden"
-          >
-            <div class="flex items-center justify-between px-4 py-3">
-              <dt class="text-xs font-medium text-slate-500">Current Status</dt>
-              <dd class="text-sm font-medium text-slate-900">
-                {selectedApplication?.currentStatus != null
-                  ? ApplicationStatuses[selectedApplication.currentStatus]
-                  : "—"}
-              </dd>
-            </div>
-            <div
-              class="flex items-center justify-between px-4 py-3 bg-slate-50/50"
-            >
-              <dt class="text-xs font-medium text-slate-500">New Status</dt>
-              <dd class="flex items-center gap-2">
-                <Icon
-                  icon="mdi:arrow-right"
-                  width="0.9em"
-                  class="text-slate-400"
-                />
-                <span class="text-sm font-semibold text-slate-900"
-                  >{newStatus}</span
-                >
-              </dd>
-            </div>
+          <dl class="grid gap-3 rounded-lg bg-muted/60 px-4 py-3">
+            <DetailField
+              label="Current status"
+              value={selectedApplication?.currentStatus != null
+                ? ApplicationStatuses[selectedApplication.currentStatus]
+                : null}
+            />
+            <DetailField label="New status" value={newStatus} />
             {#if newStatusReason}
-              <div class="px-4 py-3">
-                <dt class="text-xs font-medium text-slate-500 mb-1">Reason</dt>
-                <dd
-                  class="text-sm text-slate-700 whitespace-pre-wrap break-words"
-                >
-                  {newStatusReason}
-                </dd>
-              </div>
+              <DetailField label="Reason">
+                <span class="whitespace-pre-wrap">{newStatusReason}</span>
+              </DetailField>
             {/if}
           </dl>
 
-          <div class="flex justify-end gap-2 pt-4 border-t border-slate-100">
+          <div class="flex justify-end gap-2">
             <Button
+              variant="ghost"
               disabled={isNewStatusLoading}
-              variant="outline"
-              class="h-9 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50"
               on:click={() => (newStatusContent = null)}
             >
-              <Icon icon="mdi:arrow-left" class="mr-1.5" width="0.95em" />
               Back
             </Button>
             <Button
+              class={primaryButton}
               disabled={isNewStatusLoading}
-              class="h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
               on:click={() => confirmChange()}
             >
               {#if isNewStatusLoading}
-                <Icon
-                  icon="line-md:loading-loop"
-                  class="mr-1.5 animate-spin"
-                  width="1em"
-                />
+                <LoaderCircle class="mr-2 h-4 w-4 motion-safe:animate-spin" />
                 Updating...
               {:else}
-                <Icon icon="mdi:check" class="mr-1.5" width="0.95em" />
-                Confirm Change
+                Confirm change
               {/if}
             </Button>
           </div>
         </div>
       {:else if newStatusContent === 2}
-        <div class="flex flex-col items-center text-center py-8 gap-4">
-          <div
-            class="h-14 w-14 rounded-full bg-emerald-50 flex items-center justify-center ring-4 ring-emerald-100/60"
+        <div class="flex flex-col items-center gap-3 py-8 text-center">
+          <span
+            class="flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-800"
           >
-            <Icon
-              icon="clarity:success-standard-line"
-              width="1.75rem"
-              class="text-emerald-600"
-            />
-          </div>
-          <div class="space-y-1">
-            <p class="text-base font-semibold text-slate-900">Status Updated</p>
-            <p class="text-xs text-slate-500">
+            <Check class="h-6 w-6" />
+          </span>
+          <div>
+            <p class="text-base font-semibold text-foreground">Status updated</p>
+            <p class="mt-1 text-sm text-muted-foreground">
               The application status has been changed successfully.
             </p>
           </div>
           <Button
-            class="w-full mt-2 h-10 rounded-lg bg-slate-900 hover:bg-slate-800 text-white"
+            class="mt-2 w-full {primaryButton}"
             on:click={() => {
               showUpdateStatusForm = false;
               isNewStatusLoading = false;
@@ -3999,77 +3035,83 @@
     </div>
   </Sheet.Content>
 </Sheet.Root>
-<div class="px-2 py-2 overflow-x-auto overflow-y-auto">
+
+<div class="overflow-hidden rounded-xl bg-background">
   <Table.Root>
-    <Table.Header>
-      <Table.Row>
-        <Table.Head class="w-1">s/n</Table.Head>
-        <Table.Head class="w-32">Date</Table.Head>
-        <Table.Head class="w-32">Type</Table.Head>
-        <Table.Head class="w-32">Payment ID</Table.Head>
-        <Table.Head class="w-32">Application Status</Table.Head>
-        <Table.Head class="w-32">History</Table.Head>
-        <Table.Head class="w-32">Actions</Table.Head>
+    <Table.Header class="[&_tr]:border-0">
+      <Table.Row class="border-0 bg-muted/50 hover:bg-muted/50">
+        <Table.Head class="{headClass} w-12">#</Table.Head>
+        <Table.Head class={headClass}>Date</Table.Head>
+        <Table.Head class={headClass}>Type</Table.Head>
+        <Table.Head class={headClass}>Payment ID</Table.Head>
+        <Table.Head class={headClass}>Application status</Table.Head>
+        <Table.Head class="{headClass} text-right">Actions</Table.Head>
       </Table.Row>
     </Table.Header>
     <Table.Body>
       {#each allApplications as application, i (i)}
         <Table.Row>
-          <!-- for S/N -->
-          <Table.Cell class="w-1">{i + 1}</Table.Cell>
-          <!-- for Date -->
-          <Table.Cell class="w-32"
-            >{mapDateToStringNoDate(application.applicationDate)}</Table.Cell
-          >
-          <!-- for Type -->
-          <Table.Cell>
-            <p class="rounded-md bg-gray-400 text-black p-1 w-fit">
+          <Table.Cell class="py-3 tabular-nums text-muted-foreground">
+            {i + 1}
+          </Table.Cell>
+          <Table.Cell class="whitespace-nowrap py-3 text-muted-foreground">
+            {mapDateToStringNoDate(application.applicationDate)}
+          </Table.Cell>
+          <Table.Cell class="py-3">
+            <span
+              class="whitespace-nowrap rounded-md bg-muted px-1.5 py-1 text-xs font-semibold text-foreground"
+            >
               {#if application.applicationType === FormApplicationTypes.NewOpposition && (application.currentStatus === 30 || application.currentStatus === 29 || application.currentStatus === 31)}
                 Counter Statement
               {:else if application.applicationType === FormApplicationTypes.NewOpposition && application.currentStatus === 33}
                 Statutory Declaration
-              {:else if application.applicationType === FormApplicationTypes.CounterStatement || application.applicationType === FormApplicationTypes.StatutoryDeclaration}
-                {mapTypeToString(application.applicationType ?? 0)}
               {:else}
                 {mapTypeToString(application.applicationType ?? 0)}
               {/if}
-            </p>
+            </span>
           </Table.Cell>
-          <!-- for Payment ID -->
-          <Table.Cell>{application.paymentId ?? "No Payment Id"}</Table.Cell>
-          <!-- for Application Status -->
-          <Table.Cell>
+          <Table.Cell class="whitespace-nowrap py-3 tabular-nums">
+            {application.paymentId ?? "—"}
+          </Table.Cell>
+          <Table.Cell class="py-3">
             {#if application.applicationType === FormApplicationTypes.NewOpposition && (application.currentStatus === 30 || application.currentStatus === 29 || application.currentStatus === 31)}
-              <span
-                class="inline-block px-2 py-0.5 bg-amber-100 text-amber-800 text-xs font-medium rounded-full"
-                >Awaiting Counter Statement</span
-              >
+              <span class="{statusChip} bg-amber-100 text-amber-900">
+                Awaiting Counter Statement
+              </span>
             {:else if application.applicationType === FormApplicationTypes.NewOpposition && application.currentStatus === 33}
-              <span
-                class="inline-block px-2 py-0.5 bg-orange-100 text-orange-800 text-xs font-medium rounded-full"
-                >Awaiting Statutory Declaration</span
-              >
+              <span class="{statusChip} bg-orange-100 text-orange-900">
+                Awaiting Statutory Declaration
+              </span>
             {:else if (application.applicationType === FormApplicationTypes.CounterStatement || application.applicationType === FormApplicationTypes.StatutoryDeclaration) && application.currentStatus !== ApplicationStatuses.AwaitingPayment}
-              <span
-                class="inline-block px-2 py-0.5 bg-green-100 text-green-800 text-xs font-medium rounded-full"
-                >Submitted</span
-              >
+              <span class="{statusChip} bg-green-100 text-green-900">
+                Submitted
+              </span>
             {:else}
               <AppStatusTag value={application.currentStatus ?? undefined} />
             {/if}
           </Table.Cell>
-          <!-- for Payment Status -->
-          <Table.Cell>
-            <Button on:click={async () => await ViewHistory(application)}
-              >History</Button
-            >
-          </Table.Cell>
-          <!-- for Actions -->
-          <Table.Cell>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger on:click>More</DropdownMenu.Trigger>
-              <DropdownMenu.Content>
-                <DropdownMenu.Group>
+          <Table.Cell class="py-3">
+            <div class="flex items-center justify-end gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                class={linkButton}
+                on:click={() => ViewHistory(application)}
+              >
+                History
+              </Button>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild let:builder>
+                  <Button builders={[builder]} variant="secondary" size="sm">
+                    More
+                    <ChevronDown class="ml-1.5 h-4 w-4" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content
+                  align="end"
+                  class="max-h-[70vh] overflow-y-auto border-0 shadow-lg"
+                >
+                  <DropdownMenu.Group>
                   <CompletePaymentAction application={{
                     id: application.id,
                     status: application.currentStatus,
@@ -4084,16 +3126,6 @@
                       >View Application</DropdownMenu.Item
                     >
                   {/if}
-                  <!-- Change Status (Admin only) -->
-                  <!-- {#if application.applicationType === FormApplicationTypes.NewApplication}
-                    {#if Array.isArray($loggedInUser?.userRoles) && [UserRoles.SuperAdmin, UserRoles.Tech, UserRoles.TrademarkRegistrar, UserRoles.ActingTrademarkRegistrar, UserRoles.PatentDesignRegistrar].some( (r) => $loggedInUser.userRoles.includes(r), )}
-                      <DropdownMenu.Item
-                        on:click={() => changeStatus(application)}
-                        >Recall Application</DropdownMenu.Item
-                      >
-                      <DropdownMenu.Separator />
-                    {/if}
-                  {/if} -->
                   <!-- Data Update Application -->
                   {#if application.applicationType === 2}
                     <DropdownMenu.Item
@@ -4102,15 +3134,6 @@
                       >View application</DropdownMenu.Item
                     >
                   {/if}
-                  <!-- verify payments -->
-                  <!-- {#if application.paymentId !== null && application.paymentId !== "Free"}
-                    <DropdownMenu.Item
-                      on:click={async () =>
-                        await checkPayment(application, application.paymentId)}
-                      >Verify Payment ({application.paymentId ??
-                        "-"})</DropdownMenu.Item
-                    >
-                  {/if} -->
                   <!-- View Recordal Data (Trademarks Only) -->
                   {#if fileData.type === FileTypes.Trademark && ((Array.isArray($loggedInUser?.userRoles) && ($loggedInUser.userRoles.includes(UserRoles.Tech) || $loggedInUser.userRoles.includes(UserRoles.TrademarkCertification) || $loggedInUser.userRoles.includes(UserRoles.SuperAdmin)) && application.applicationType === 5) || [8, 7, 9, 10].includes(application.applicationType ?? -1))}
                     <DropdownMenu.Item
@@ -4262,14 +3285,6 @@
                       View Application
                     </DropdownMenu.Item>
                   {/if}
-                  <!-- Patent Amendment Application -->
-                  <!-- {#if application.applicationType === FormApplicationTypes.Amendment && fileData.type === FileTypes.Patent && application.currentStatus != null && [ApplicationStatuses.AwaitingRecordalProcess, ApplicationStatuses.Approved, ApplicationStatuses.Rejected].includes(application.currentStatus) && ($loggedInUser?.userRoles?.includes(UserRoles.PatentExaminer) || $loggedInUser?.userRoles?.includes(UserRoles.SuperAdmin))}
-                    <DropdownMenu.Item
-                      on:click={() => openPatentAmendmentDialog(fileData.fileId, application.id, application.currentStatus ?? 0)}
-                    >
-                      View Application
-                    </DropdownMenu.Item>
-                  {/if} -->
                   <!-- Appeal Request -->
                   {#if application.applicationType === FormApplicationTypes.AppealRequest}
                     <DropdownMenu.Item
@@ -4289,7 +3304,6 @@
                   {/if}
                   <!-- Withdrawal App -->
                   {#if Number(application.applicationType) === FormApplicationTypes.WithdrawalRequest && Number(application.currentStatus) === ApplicationStatuses.RequestWithdrawal}
-                    <!-- {@html `<pre>fileData.type: ${fileData.type}, roles: ${JSON.stringify($loggedInUser?.userRoles)}</pre>`} -->
                     {#if fileData.type === 0 && ($loggedInUser?.userRoles?.includes(UserRoles.PatentExaminer) || $loggedInUser?.userRoles?.includes(UserRoles.PatentDesignRegistrar) || $loggedInUser?.userRoles?.includes(UserRoles.SuperAdmin))}
                       <DropdownMenu.Item
                         on:click={() =>
@@ -4452,13 +3466,6 @@
                           generateLetter(application, 0, 37);
                         }}>Receipt</DropdownMenu.Item
                       >
-                      <!-- {#if application.currentStatus === ApplicationStatuses.Active}
-                      <DropdownMenu.Item
-                        on:click={() => {
-                          generateLetter(application, 0, 3);
-                        }}>Certificate of Registration</DropdownMenu.Item
-                      >
-                    {/if} -->
                     {/if}
                     <!-- Appeal Docs -->
                     {#if fileData.type === FileTypes.Trademark && application.applicationType === FormApplicationTypes.AppealRequest && application.currentStatus === ApplicationStatuses.Approved}
@@ -4622,9 +3629,21 @@
                       {/if}
                     {/if}
                   {/if}<!-- end LETTERS guard -->
-                </DropdownMenu.Group>
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
+                  </DropdownMenu.Group>
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            </div>
+          </Table.Cell>
+        </Table.Row>
+      {:else}
+        <Table.Row class="hover:bg-transparent">
+          <Table.Cell colspan={6} class="py-16 text-center">
+            <p class="text-sm font-medium text-foreground">
+              No applications yet
+            </p>
+            <p class="mt-1 text-sm text-muted-foreground">
+              Applications made on this file will appear here.
+            </p>
           </Table.Cell>
         </Table.Row>
       {/each}
@@ -4632,392 +3651,261 @@
   </Table.Root>
 </div>
 
-<!-- Opposition Detail Sheet -->
 <Sheet.Root bind:open={showOppositionDetail}>
-  <Sheet.Content side="right" class="w-full sm:max-w-2xl overflow-y-auto">
+  <Sheet.Content
+    side="right"
+    class="w-full overflow-y-auto border-0 sm:max-w-2xl"
+  >
     {#if oppositionDetailLoading}
-      <div class="flex justify-center items-center h-full">
-        <Icon icon="line-md:loading-loop" class="w-8 h-8 text-green-600" />
+      <div class="flex h-full items-center justify-center" role="status">
+        <LoaderCircle class="h-6 w-6 text-green-700 motion-safe:animate-spin" />
       </div>
     {:else if selectedOpposition}
       <Sheet.Header>
-        <Sheet.Title class="text-2xl font-bold text-slate-900"
-          >Opposition Details</Sheet.Title
-        >
-        <Sheet.Description class="text-slate-600 mt-2">
-          File: <span class="font-semibold"
-            >{selectedOpposition.fileNumber}</span
-          >
+        <Sheet.Title>Opposition details</Sheet.Title>
+        <Sheet.Description>
+          File
+          <span class="font-medium text-foreground">
+            {selectedOpposition.fileNumber}
+          </span>
         </Sheet.Description>
       </Sheet.Header>
 
-      <!-- Opposition Tabs (when multiple oppositions exist on the same file) -->
       {#if fileOppositions.length > 1}
-        <div class="mt-4 border-b border-slate-200">
-          <div class="flex gap-1 overflow-x-auto pb-0">
+        <div class="mt-5">
+          <div class="flex gap-1 overflow-x-auto">
             {#each fileOppositions as opp, idx}
               <button
+                type="button"
+                aria-pressed={activeOppositionIndex === idx}
                 on:click={() => switchOpposition(idx)}
-                class="px-3 py-2 text-sm font-medium whitespace-nowrap rounded-t-lg transition-colors
-									{activeOppositionIndex === idx
-                  ? 'bg-green-50 text-green-700 border border-b-0 border-green-200'
-                  : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'}"
+                class="whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700/40 {activeOppositionIndex ===
+                idx
+                  ? 'bg-green-800 text-white'
+                  : 'bg-muted text-foreground hover:bg-foreground/10'}"
               >
                 Opposition {idx + 1}
-                <span class="ml-1 text-xs text-slate-400"
-                  >({opp.name?.split(" ")[0] ?? "Unknown"})</span
-                >
+                <span class="ml-1 text-xs opacity-70">
+                  ({opp.name?.split(" ")[0] ?? "Unknown"})
+                </span>
               </button>
             {/each}
           </div>
-          <p class="text-xs text-slate-500 mt-2 mb-1">
+          <p class="mt-2 text-xs text-muted-foreground">
             Showing {activeOppositionIndex + 1} of {fileOppositions.length} oppositions
             on this file
           </p>
         </div>
       {/if}
 
-      <div class="space-y-6 mt-6">
-        <!-- Status Section -->
-        <div
-          class="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-lg p-4"
-        >
-          <div class="space-y-3">
-            <div>
-              <p class="text-sm font-semibold text-slate-600">Opposition ID</p>
-              <p
-                class="text-sm font-mono text-slate-800 mt-1"
-                title={selectedOpposition.id}
-              >
+      <div class="mt-6 space-y-6">
+        <section class={panelClass}>
+          <dl class="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <DetailField label="Opposition ID">
+              <span class="font-mono" title={selectedOpposition.id}>
                 OPP-{selectedOpposition.id?.slice(0, 8).toUpperCase()}
-              </p>
-            </div>
-            <div class="border-t border-green-200 pt-3">
-              <p class="text-sm font-semibold text-slate-600">File Status</p>
-              <div class="mt-1">
-                <AppStatusTag value={selectedOpposition.fileStatus} />
-              </div>
-            </div>
-            <div class="border-t border-green-200 pt-3">
-              <p class="text-sm font-semibold text-slate-600">
-                Opposition Application Status
-              </p>
-              <div class="mt-1">
-                {#if (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 36}
-                  <AppStatusTag value={36} />
-                {:else if selectedOpposition.hasCounterStatement || (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 33}
-                  <span
-                    class="inline-block px-3 py-1 bg-orange-100 text-orange-800 text-xs font-medium rounded-full"
-                    >Awaiting Statutory Declaration</span
-                  >
-                {:else if (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 30 || (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 29 || (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 31}
-                  <span
-                    class="inline-block px-3 py-1 bg-amber-100 text-amber-800 text-xs font-medium rounded-full"
-                    >Awaiting Counter Statement</span
-                  >
-                {:else}
-                  <AppStatusTag
-                    value={selectedOpposition.status ??
-                      selectedOpposition.oppositionStatus}
-                  />
-                {/if}
-              </div>
-            </div>
-          </div>
-          {#if selectedOpposition.hasCounterStatement || (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 33}
-            <div
-              class="mt-3 pt-3 border-t border-green-200 flex items-center gap-2 text-orange-600"
-            >
-              <Icon icon="mdi:alert-circle" class="w-5 h-5" />
-              <span class="text-sm font-medium">Counter Statement Filed</span>
-              {#if selectedOpposition.counterStatementDate}
-                <span class="text-xs text-slate-600"
-                  >on {mapDateToString(
-                    selectedOpposition.counterStatementDate,
-                  )}</span
-                >
+              </span>
+            </DetailField>
+            <DetailField label="File status">
+              <AppStatusTag value={selectedOpposition.fileStatus} />
+            </DetailField>
+            <DetailField label="Opposition application status">
+              {#if oppositionStatus === 36}
+                <AppStatusTag value={36} />
+              {:else if counterStatementFiled}
+                <span class="{statusChip} bg-orange-100 text-orange-900">
+                  Awaiting Statutory Declaration
+                </span>
+              {:else if oppositionStatus === 30 || oppositionStatus === 29 || oppositionStatus === 31}
+                <span class="{statusChip} bg-amber-100 text-amber-900">
+                  Awaiting Counter Statement
+                </span>
+              {:else}
+                <AppStatusTag value={oppositionStatus} />
               {/if}
-            </div>
-          {:else}
-            <div
-              class="mt-3 pt-3 border-t border-red-200 flex items-center gap-2 text-red-600"
-            >
-              <Icon icon="mdi:close-circle" class="w-5 h-5" />
-              <span class="text-sm font-medium">No Counter Statement Yet</span>
-            </div>
-          {/if}
-        </div>
+            </DetailField>
+            <DetailField label="Counter statement">
+              {#if counterStatementFiled}
+                Filed
+                {#if selectedOpposition.counterStatementDate}
+                  on {mapDateToString(selectedOpposition.counterStatementDate)}
+                {/if}
+              {:else}
+                Not filed yet
+              {/if}
+            </DetailField>
+            <DetailField label="Payment reference">
+              <span class="font-mono">
+                {selectedOpposition.paymentId ?? selectedOpposition.rrr ?? "—"}
+              </span>
+            </DetailField>
+            <DetailField
+              label="Opposition date"
+              value={mapDateToString(selectedOpposition.date)}
+            />
+          </dl>
+        </section>
 
-        <!-- Opposition Details -->
-        <div class="space-y-4">
-          <div class="border-b border-slate-200 pb-3">
-            <p class="text-xs font-semibold text-slate-500 uppercase">
-              Payment Reference
-            </p>
-            <p class="text-sm text-slate-700 font-mono mt-1">
-              {selectedOpposition.paymentId ?? selectedOpposition.rrr ?? "—"}
-            </p>
-          </div>
-          <div class="border-b border-slate-200 pb-3">
-            <p class="text-xs font-semibold text-slate-500 uppercase">
-              Opposition Date
-            </p>
-            <p class="text-sm text-slate-700 mt-1">
-              {mapDateToString(selectedOpposition.date)}
-            </p>
-          </div>
-        </div>
+        <section>
+          <h3 class={sectionLabel}>Opposer information</h3>
+          <dl class="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <DetailField label="Name" value={selectedOpposition.name} />
+            <DetailField label="Email" value={selectedOpposition.email} />
+            <DetailField label="Phone" value={selectedOpposition.phone} />
+            <DetailField
+              label="Nationality"
+              value={selectedOpposition.nationality}
+            />
+            <div class="sm:col-span-2">
+              <DetailField label="Address" value={selectedOpposition.address} />
+            </div>
+          </dl>
+        </section>
 
-        <!-- Opposer Information -->
-        <div>
-          <h3 class="font-semibold text-slate-900 text-lg mb-4">
-            Opposer Information
-          </h3>
-          <div class="bg-slate-50 rounded-lg p-4 space-y-3">
-            <div>
-              <p class="text-xs font-semibold text-slate-600 uppercase">Name</p>
-              <p class="text-sm text-slate-900 mt-1">
-                {selectedOpposition.name}
-              </p>
-            </div>
-            <div>
-              <p class="text-xs font-semibold text-slate-600 uppercase">
-                Email
-              </p>
-              <p class="text-sm text-slate-900 mt-1">
-                {selectedOpposition.email}
-              </p>
-            </div>
-            <div>
-              <p class="text-xs font-semibold text-slate-600 uppercase">
-                Phone
-              </p>
-              <p class="text-sm text-slate-900 mt-1">
-                {selectedOpposition.phone || "—"}
-              </p>
-            </div>
-            <div>
-              <p class="text-xs font-semibold text-slate-600 uppercase">
-                Address
-              </p>
-              <p class="text-sm text-slate-900 mt-1">
-                {selectedOpposition.address || "—"}
-              </p>
-            </div>
-            <div>
-              <p class="text-xs font-semibold text-slate-600 uppercase">
-                Nationality
-              </p>
-              <p class="text-sm text-slate-900 mt-1">
-                {selectedOpposition.nationality || "—"}
-              </p>
-            </div>
-          </div>
-        </div>
+        <section>
+          <h3 class={sectionLabel}>Grounds for opposition</h3>
+          <p class="mt-3 whitespace-pre-wrap text-sm text-foreground">
+            {selectedOpposition.reason}
+          </p>
+        </section>
 
-        <!-- Opposition Grounds -->
-        <div>
-          <h3 class="font-semibold text-slate-900 text-lg mb-4">
-            Grounds for Opposition
-          </h3>
-          <div class="bg-slate-50 rounded-lg p-4 border border-slate-200">
-            <p class="text-sm text-slate-700 whitespace-pre-wrap">
-              {selectedOpposition.reason}
-            </p>
-          </div>
-        </div>
-
-        <!-- Supporting Documents -->
         {#if selectedOpposition.supportingDocs && selectedOpposition.supportingDocs.length > 0}
-          <div>
-            <h3 class="font-semibold text-slate-900 text-lg mb-4">
-              Supporting Documents
-            </h3>
-            <div class="space-y-2">
+          <section>
+            <h3 class={sectionLabel}>Supporting documents</h3>
+            <div class="mt-3 flex flex-wrap gap-2">
               {#each selectedOpposition.supportingDocs as doc, idx}
-                <a
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="gap-1.5"
                   href={doc}
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors"
                 >
-                  <div class="flex items-center gap-2">
-                    <Icon
-                      icon="mdi:file-document"
-                      class="w-5 h-5 text-slate-600"
-                    />
-                    <span class="text-sm font-medium text-slate-900"
-                      >Document {idx + 1}</span
-                    >
-                  </div>
-                  <Icon icon="mdi:download" class="w-4 h-4 text-green-600" />
-                </a>
+                  <FileText class="h-4 w-4" />
+                  Document {idx + 1}
+                </Button>
               {/each}
             </div>
-          </div>
+          </section>
         {/if}
 
-        <!-- Counter Statements (if filed) -->
-        {#if selectedOpposition.counterStatements && selectedOpposition.counterStatements.filter((c) => !c.oppositionId || c.oppositionId === selectedOpposition.id).length > 0}
-          <div>
-            <h3 class="font-semibold text-slate-900 text-lg mb-4">
-              Counter Statements
-            </h3>
-            <div class="space-y-4">
-              {#each selectedOpposition.counterStatements.filter((c) => !c.oppositionId || c.oppositionId === selectedOpposition.id) as cs, idx}
-                <div
-                  class="bg-orange-50 border border-orange-200 rounded-lg p-4"
-                >
-                  <div class="flex items-start justify-between mb-2">
-                    <p class="text-sm font-semibold text-orange-900">
-                      Counter Statement {idx + 1}
+        {#if counterStatements.length > 0}
+          <section>
+            <h3 class={sectionLabel}>Counter statements</h3>
+            <div class="mt-3 space-y-3">
+              {#each counterStatements as cs, idx}
+                <div class={panelClass}>
+                  <div class="flex items-start justify-between gap-4">
+                    <p class="text-sm font-semibold text-foreground">
+                      Counter statement {idx + 1}
                     </p>
-                    <p class="text-xs text-orange-700">
+                    <p class="text-xs text-muted-foreground">
                       {mapDateToString(cs.submittedDate)}
                     </p>
                   </div>
-                  <p class="text-sm text-orange-900 whitespace-pre-wrap">
+                  <p class="mt-2 whitespace-pre-wrap text-sm text-foreground">
                     {cs.text}
                   </p>
                   {#if cs.attachments && cs.attachments.length > 0}
-                    <div class="mt-3 pt-3 border-t border-orange-200">
-                      <p class="text-xs font-semibold text-orange-700 mb-2">
-                        Attachments:
-                      </p>
-                      <div class="space-y-1">
-                        {#each cs.attachments as attachment}
-                          <a
-                            href={attachment}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="text-xs text-orange-600 hover:text-orange-800 underline block"
-                            >View Document</a
-                          >
-                        {/each}
-                      </div>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      {#each cs.attachments as attachment, attachmentIndex}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="gap-1.5 bg-background hover:bg-background/60"
+                          href={attachment}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <FileText class="h-4 w-4" />
+                          Document {attachmentIndex + 1}
+                        </Button>
+                      {/each}
                     </div>
                   {/if}
                 </div>
               {/each}
             </div>
-          </div>
+          </section>
         {/if}
 
-        <!-- Statutory Declarations (if filed) -->
         {#if selectedOpposition.statutoryDeclarations && selectedOpposition.statutoryDeclarations.length > 0}
-          <div>
-            <h3 class="font-semibold text-slate-900 text-lg mb-4">
-              Statutory Declarations
-            </h3>
-            <div class="space-y-4">
+          <section>
+            <h3 class={sectionLabel}>Statutory declarations</h3>
+            <div class="mt-3 space-y-3">
               {#each selectedOpposition.statutoryDeclarations as sd, idx}
-                <div
-                  class="{sd.role === 'applicant'
-                    ? 'bg-green-50 border-green-200'
-                    : 'bg-blue-50 border-blue-200'} border rounded-lg p-4"
-                >
-                  <div class="flex items-start justify-between mb-2">
-                    <div>
-                      <p
-                        class="text-sm font-semibold {sd.role === 'applicant'
-                          ? 'text-green-900'
-                          : 'text-blue-900'}"
-                      >
+                <div class={panelClass}>
+                  <div class="flex items-start justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="text-sm font-semibold text-foreground">
                         Declaration {idx + 1}
                       </p>
                       <span
-                        class="inline-block mt-1 text-xs font-medium px-2 py-0.5 rounded-full {sd.role ===
-                        'applicant'
-                          ? 'bg-green-200 text-green-800'
-                          : 'bg-blue-200 text-blue-800'}"
+                        class="{statusChip} {sd.role === 'applicant'
+                          ? 'bg-green-100 text-green-900'
+                          : 'bg-slate-200 text-slate-800'}"
                       >
                         {sd.role === "applicant" ? "Applicant" : "Opposer"}
                       </span>
                     </div>
-                    <p
-                      class="text-xs {sd.role === 'applicant'
-                        ? 'text-green-700'
-                        : 'text-blue-700'}"
-                    >
+                    <p class="text-xs text-muted-foreground">
                       {mapDateToString(sd.submittedDate ?? sd.dateCreated)}
                     </p>
                   </div>
                   {#if sd.text || sd.comment}
-                    <p
-                      class="text-sm {sd.role === 'applicant'
-                        ? 'text-green-900'
-                        : 'text-blue-900'} whitespace-pre-wrap"
-                    >
+                    <p class="mt-2 whitespace-pre-wrap text-sm text-foreground">
                       {sd.text ?? sd.comment}
                     </p>
                   {/if}
                   {#if sd.attachments && sd.attachments.length > 0}
-                    <div
-                      class="mt-3 pt-3 border-t {sd.role === 'applicant'
-                        ? 'border-green-200'
-                        : 'border-blue-200'}"
-                    >
-                      <p
-                        class="text-xs font-semibold {sd.role === 'applicant'
-                          ? 'text-green-700'
-                          : 'text-blue-700'} mb-2"
-                      >
-                        Attachments:
-                      </p>
-                      <div class="space-y-1">
-                        {#each sd.attachments as attachment}
-                          <a
-                            href={attachment}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="text-xs {sd.role === 'applicant'
-                              ? 'text-green-600 hover:text-green-800'
-                              : 'text-blue-600 hover:text-blue-800'} underline block"
-                            >View Document</a
-                          >
-                        {/each}
-                      </div>
+                    <div class="mt-3 flex flex-wrap gap-2">
+                      {#each sd.attachments as attachment, attachmentIndex}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="gap-1.5 bg-background hover:bg-background/60"
+                          href={attachment}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <FileText class="h-4 w-4" />
+                          Document {attachmentIndex + 1}
+                        </Button>
+                      {/each}
                     </div>
                   {/if}
                 </div>
               {/each}
             </div>
-          </div>
+          </section>
         {/if}
       </div>
 
-      <!-- File Counter Statement Button -->
-      {#if selectedOpposition && (!selectedOpposition.hasCounterStatement || selectedOpposition.oppositionStatus === 31)}
-        <div class="mt-8 pt-6 border-t border-slate-200">
-          <Button
-            on:click={() => {
-              const fileNumber = selectedOpposition.fileNumber;
-              const oppId = selectedOpposition.id;
-              window.location.href = `/opposition?step=counterstatement&fileNumber=${fileNumber}&oppositionId=${oppId}`;
-            }}
-            class="w-full bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            <Icon icon="mdi:reply" class="w-4 h-4 mr-2" />
-            File Counter Statement
-          </Button>
-        </div>
+      {#if !selectedOpposition.hasCounterStatement || selectedOpposition.oppositionStatus === 31}
+        <Button
+          class="mt-8 w-full {primaryButton}"
+          on:click={() => {
+            const fileNumber = selectedOpposition.fileNumber;
+            const oppId = selectedOpposition.id;
+            window.location.href = `/opposition?step=counterstatement&fileNumber=${fileNumber}&oppositionId=${oppId}`;
+          }}
+        >
+          File counter statement
+        </Button>
       {/if}
 
-      <!-- File Statutory Declaration Button -->
-      {#if selectedOpposition && (selectedOpposition.hasCounterStatement || (selectedOpposition.status ?? selectedOpposition.oppositionStatus) === 33) && !(selectedOpposition.statutoryDeclarations && selectedOpposition.statutoryDeclarations.some((sd) => sd.role === "applicant"))}
-        <div class="mt-8 pt-6 border-t border-slate-200">
-          <Button
-            on:click={() => {
-              const fileNumber = selectedOpposition.fileNumber;
-              const oppId = selectedOpposition.id;
-              window.location.href = `/opposition?step=statutorydeclaration&role=applicant&fileNumber=${fileNumber}&oppositionId=${oppId}`;
-            }}
-            class="w-full bg-orange-600 hover:bg-orange-700 text-white"
-          >
-            <Icon icon="mdi:file-document-edit" class="w-4 h-4 mr-2" />
-            File Statutory Declaration
-          </Button>
-        </div>
+      {#if counterStatementFiled && !hasApplicantDeclaration}
+        <Button
+          class="mt-8 w-full {primaryButton}"
+          on:click={() => {
+            const fileNumber = selectedOpposition.fileNumber;
+            const oppId = selectedOpposition.id;
+            window.location.href = `/opposition?step=statutorydeclaration&role=applicant&fileNumber=${fileNumber}&oppositionId=${oppId}`;
+          }}
+        >
+          File statutory declaration
+        </Button>
       {/if}
     {/if}
   </Sheet.Content>
