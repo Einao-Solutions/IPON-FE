@@ -5,7 +5,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ExpiryStatus = 'expired' | 'expiring' | 'active';
 
-type HistoryLike = { applicationType?: number | null; expiryDate?: string | null };
+type HistoryLike = { id?: string; applicationType?: number | null; expiryDate?: string | null };
 
 export function canEditTrademarkExpiry(roles: UserRoles[] | null | undefined): boolean {
 	return !!roles && (roles.includes(UserRoles.Tech) || roles.includes(UserRoles.SuperAdmin));
@@ -32,6 +32,30 @@ export function getLatestExpiry(history: HistoryLike[] | null | undefined): Date
 		if (d && (!latest || d > latest)) latest = d;
 	}
 	return latest;
+}
+
+/**
+ * The history entry the expiry banner edits: the registration/renewal entry with the
+ * latest expiry, or the most recent registration/renewal entry when none has one.
+ */
+export function getExpiryTargetEntry<T extends HistoryLike & { applicationDate?: string | null }>(
+	fileType: unknown,
+	history: T[] | null | undefined
+): T | null {
+	const eligible = (history ?? []).filter((h) => hasTrademarkExpiry(fileType, h));
+	const time = (v: string | null | undefined) => parseDate(v)?.getTime() ?? -Infinity;
+	let target: T | null = null;
+	for (const hist of eligible) {
+		if (
+			!target ||
+			time(hist.expiryDate) > time(target.expiryDate) ||
+			(time(hist.expiryDate) === time(target.expiryDate) &&
+				time(hist.applicationDate) > time(target.applicationDate))
+		) {
+			target = hist;
+		}
+	}
+	return target;
 }
 
 export function getExpiryStatus(expiry: Date, now: Date = new Date()): ExpiryStatus {

@@ -3,6 +3,7 @@ import { FileTypes, FormApplicationTypes, UserRoles } from '$lib/helpers';
 import {
 	canEditTrademarkExpiry,
 	getExpiryStatus,
+	getExpiryTargetEntry,
 	getLatestExpiry,
 	hasTrademarkExpiry,
 	validateExpiryDate
@@ -33,6 +34,19 @@ describe('trademark expiry', () => {
 		]);
 		expect(latest?.toISOString().slice(0, 10)).toBe('2044-05-10');
 		expect(getLatestExpiry([])).toBeNull();
+	});
+
+	it('targets the registration/renewal entry with the latest expiry, else the newest one', () => {
+		const tm = FileTypes.Trademark;
+		const reg = { id: 'reg', applicationType: FormApplicationTypes.NewApplication, applicationDate: '2018-01-01', expiryDate: '2025-01-01' };
+		const renewal = { id: 'ren', applicationType: FormApplicationTypes.LicenseRenewal, applicationDate: '2025-01-01', expiryDate: '2039-01-01' };
+		const other = { id: 'asg', applicationType: FormApplicationTypes.Assignment, applicationDate: '2026-01-01', expiryDate: '2050-01-01' };
+		expect(getExpiryTargetEntry(tm, [reg, other, renewal])?.id).toBe('ren');
+		expect(
+			getExpiryTargetEntry(tm, [{ ...reg, expiryDate: null }, { ...renewal, expiryDate: null }])?.id
+		).toBe('ren');
+		expect(getExpiryTargetEntry(tm, [other])).toBeNull();
+		expect(getExpiryTargetEntry(FileTypes.Patent, [renewal])).toBeNull();
 	});
 
 	it('classifies expiry status with a 90-day warning window', () => {
