@@ -122,7 +122,9 @@ export const commonServices: IPService[] = [
     description: "Submit offline renewal details for history update",
     icon: "mdi:history",
     route: (ipType?: string) =>
-      ipType ? `/home/offline-renewal?ipType=${ipType}` : "/home/offline-renewal",
+      ipType
+        ? `/home/offline-renewal?ipType=${ipType}`
+        : "/home/offline-renewal",
     category: "filing",
     isCommon: true,
   },
@@ -315,7 +317,7 @@ export const trademarkServices: IPService[] = [
     icon: "mdi:refresh",
     route: "modal",
     category: "filing",
-    price: "₦3,500",
+    price: "₦13,500",
   },
   // {
   //   id: "offline-renewal",
