@@ -500,24 +500,19 @@
       class="mt-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-4"
     >
       <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <span
-            class="rounded-md bg-background px-1.5 py-1 text-xs font-semibold text-foreground"
-          >
-            {fileTypeToString(fileData.type ?? 0)}
-          </span>
-          <AppStatusTag value={fileData.fileStatus ?? undefined} />
-        </div>
-        <h1
-          class="mt-3 break-words text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
-        >
-          {fileData.fileId}
-        </h1>
+        <div class="flex flex-wrap items-center gap-2"></div>
         {#if title}
+          <h1
+            class="mt-3 break-words text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
+          >
+            {title}
+          </h1>
+        {/if}
+        {#if fileData.fileId}
           <p
             class="mt-1.5 line-clamp-2 max-w-3xl text-base font-semibold text-foreground"
           >
-            {title}
+            {fileData.fileId}
           </p>
         {/if}
         <dl class="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -529,6 +524,19 @@
               )}
             </dd>
           </div>
+          <div class="flex gap-1.5">
+            <dt class="text-muted-foreground">File Status:</dt>
+            <AppStatusTag value={fileData.fileStatus ?? undefined} />
+          </div>
+          <div class="flex gap-1.5">
+            <dt class="text-muted-foreground">File Type:</dt>
+            <span
+              class="rounded-md bg-background px-1.5 py-1 text-xs font-semibold text-foreground"
+            >
+              {fileTypeToString(fileData.type ?? 0)}
+            </span>
+          </div>
+
           {#if rtmNumber}
             <div class="flex gap-1.5">
               <dt class="text-foreground">RTM:</dt>
