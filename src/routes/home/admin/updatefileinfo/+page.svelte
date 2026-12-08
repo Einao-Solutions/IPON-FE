@@ -200,6 +200,120 @@
   let viewChangeOfNameData: any = {};
   let viewChangeOfAddressData: any = {};
 
+  // Edits to existing Assignment history entries, keyed by applicationHistory id.
+  // Originals are kept so only entries the admin actually changed are sent.
+  let assignmentHistoryOriginals: Record<string, any> = {};
+  let assignmentHistoryEdits: Record<string, any> = {};
+
+  const assignmentEditableFields = [
+    "assignorName",
+    "assignorEmail",
+    "assignorPhone",
+    "assignorNationality",
+    "assignorAddress",
+    "assigneeName",
+    "assigneeEmail",
+    "assigneePhone",
+    "assigneeNationality",
+    "assigneeAddress",
+    "dateOfAssignment",
+  ];
+
+  function trackAssignmentHistoryEdit(histId: string, data: any) {
+    const original = assignmentHistoryOriginals[histId];
+    if (!original) return;
+    const changed =
+      !!data.assignmentDeed ||
+      !!data.authorizationLetter ||
+      assignmentEditableFields.some(
+        (f) => (data[f] ?? "") !== (original[f] ?? "")
+      );
+    if (changed) {
+      assignmentHistoryEdits[histId] = { ...data };
+    } else if (assignmentHistoryEdits[histId]) {
+      delete assignmentHistoryEdits[histId];
+    }
+  }
+
+  $: if (
+    selectedRecordal?.applicationType === FormApplicationTypes.Assignment &&
+    selectedRecordal.hist?.id
+  ) {
+    trackAssignmentHistoryEdit(selectedRecordal.hist.id, viewAssignmentData);
+  }
+
+  function buildUpdateAssignmentHistoryBody(histId: string, data: any) {
+    const original = assignmentHistoryOriginals[histId] ?? {};
+    // Backend leaves null fields unchanged; send edited values as-is and
+    // only fall back to null for untouched, empty fields.
+    const val = (f: string) => {
+      const v = data[f] ?? "";
+      if (v !== (original[f] ?? "")) return v;
+      return v === "" ? null : v;
+    };
+    let dateOfAssignment: string | null = null;
+    if (data.dateOfAssignment) {
+      const d = new Date(data.dateOfAssignment);
+      dateOfAssignment = isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    return {
+      fileNumber: filing.fileId,
+      applicationId: histId,
+      assignorName: val("assignorName"),
+      assignorEmail: val("assignorEmail"),
+      assignorPhone: val("assignorPhone"),
+      assignorNationality: val("assignorNationality"),
+      assignorAddress: val("assignorAddress"),
+      assignorCountry: val("assignorNationality"),
+      assigneeName: val("assigneeName"),
+      assigneeEmail: val("assigneeEmail"),
+      assigneePhone: val("assigneePhone"),
+      assigneeNationality: val("assigneeNationality"),
+      assigneeAddress: val("assigneeAddress"),
+      assigneeCountry: val("assigneeNationality"),
+      dateOfAssignment,
+    };
+  }
+
+  // Sent as multipart so the deed / authorization letter can be replaced too.
+  // Null fields are omitted, which the backend treats as "leave unchanged".
+  async function postAssignmentHistoryUpdate(histId: string, data: any) {
+    const body = buildUpdateAssignmentHistoryBody(histId, data);
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(body)) {
+      if (value !== null && value !== undefined) formData.append(key, value);
+    }
+    if (data.assignmentDeed instanceof File) {
+      formData.append("assignmentDeed", data.assignmentDeed);
+    }
+    if (data.authorizationLetter instanceof File) {
+      formData.append("authorizationLetter", data.authorizationLetter);
+    }
+
+    const res = await authFetch(`${baseURL}/api/files/UpdateAssignmentHistory`, {
+      method: "POST",
+      body: formData,
+    });
+    let result: any = null;
+    try {
+      result = await res.json();
+    } catch {
+      result = null;
+    }
+    if (!res.ok || result?.success !== true) {
+      throw new Error(
+        result?.message || `Failed to update assignment details (${res.status})`
+      );
+    }
+    return result;
+  }
+
+  async function submitAssignmentHistoryEdits() {
+    for (const [histId, data] of Object.entries(assignmentHistoryEdits)) {
+      await postAssignmentHistoryUpdate(histId, data);
+    }
+  }
+
   const safePick = (obj: any, ...paths: string[]) => {
     for (const p of paths) {
       if (!obj) continue;
@@ -251,6 +365,15 @@
       assignmentDeed: null,
       authorizationLetter: null,
     };
+    if (hist?.applicationType === FormApplicationTypes.Assignment && hist.id) {
+      if (!assignmentHistoryOriginals[hist.id]) {
+        assignmentHistoryOriginals[hist.id] = { ...viewAssignmentData };
+      }
+      // Reopening an entry keeps the admin's unsaved edits
+      if (assignmentHistoryEdits[hist.id]) {
+        viewAssignmentData = { ...assignmentHistoryEdits[hist.id] };
+      }
+    }
     // Registered User (type 7)
     viewRegisteredUserData = {
       name: safePick(hist, "newValue.name", "newValue.registeredName", "name") || "",
@@ -621,6 +744,9 @@
     filing = null;
     availabilitySearchReferenceNumber = null;
     notFoundMessage = "";
+    selectedRecordal = null;
+    assignmentHistoryOriginals = {};
+    assignmentHistoryEdits = {};
 
     try {
       if (/^AVS-/i.test(searchValue)) {
@@ -1467,9 +1593,82 @@
   };
 
   // Submit from the opened recordal view (uses view* data)
+  const saveAssignmentHistoryFromView = async (histId: string) => {
+    if (!filing?.fileId) {
+      toast.error("File ID is missing", { position: "top-right" });
+      return;
+    }
+    const data = { ...viewAssignmentData };
+    try {
+      isSubmitting = true;
+      submissionState = "loading";
+      processingLabel = "Saving assignment details...";
+      errorMessage = "";
+
+      const result = await postAssignmentHistoryUpdate(histId, data);
+      // Reflect the saved values locally so reopening the entry shows them
+      const assignment = {
+        assignorName: data.assignorName,
+        assignorEmail: data.assignorEmail,
+        assignorPhone: data.assignorPhone,
+        assignorNationality: data.assignorNationality,
+        assignorAddress: data.assignorAddress,
+        assignorCountry: data.assignorNationality,
+        assigneeName: data.assigneeName,
+        assigneeEmail: data.assigneeEmail,
+        assigneePhone: data.assigneePhone,
+        assigneeNationality: data.assigneeNationality,
+        assigneeAddress: data.assigneeAddress,
+        assigneeCountry: data.assigneeNationality,
+        ...(result?.assignmentDeedUrl
+          ? { assignmentDeedUrl: result.assignmentDeedUrl, deedOfAgreementUrl: result.assignmentDeedUrl }
+          : {}),
+        ...(result?.authorizationLetterUrl
+          ? { authorizationLetterUrl: result.authorizationLetterUrl }
+          : {}),
+      };
+      filing.applicationHistory = filing.applicationHistory.map((h: any) =>
+        h.id === histId
+          ? { ...h, assignment: { ...(h.assignment ?? {}), ...assignment } }
+          : h
+      );
+      delete assignmentHistoryEdits[histId];
+      delete assignmentHistoryOriginals[histId];
+
+      successMessage = "Assignment Updated Successfully! ✅";
+      successDetails = `Assignor: ${data.assignorName || "—"} (${data.assignorNationality || "—"})\nAssignee: ${data.assigneeName || "—"} (${data.assigneeNationality || "—"})`;
+      submissionState = "success";
+      setTimeout(() => {
+        isSubmitting = false;
+        showSuccessModal = true;
+        submissionState = "idle";
+      }, 900);
+      setTimeout(() => {
+        showSuccessModal = false;
+        if (selectedRecordal) closeRecordalView();
+      }, 4000);
+    } catch (err) {
+      console.error("Failed to update assignment history:", err);
+      errorMessage =
+        err instanceof Error ? err.message : "Failed to update assignment details";
+      isSubmitting = false;
+      submissionState = "idle";
+      showFailureModal = true;
+      toast.error("Failed to update assignment details", { position: "top-right" });
+    }
+  };
+
+  // Submit from the opened recordal view (uses view* data)
   const submitRecordalFromView = async () => {
     if (!selectedRecordal) return;
     const t = selectedRecordal.applicationType;
+
+    // Existing Assignment entry: save the edits onto that entry instead of
+    // creating a new application.
+    if (t === FormApplicationTypes.Assignment && selectedRecordal.hist?.id) {
+      await saveAssignmentHistoryFromView(selectedRecordal.hist.id);
+      return;
+    }
     
     // Build a lightweight app object similar to newApp
     const appObj: any = {
@@ -1508,6 +1707,7 @@
       submissionState = "loading";
       processingLabel = "Saving file update...";
       isLoading = true;
+      errorMessage = "";
       filing.updatedBy = userName;
 
       // Prepare the payload with the new attachment structure
@@ -1529,6 +1729,23 @@
       });
 
       if (!res.ok) throw new Error("Update failed");
+
+      // Runs after the whole-file update so its stale history copy can't
+      // overwrite the edited assignment details.
+      if (Object.keys(assignmentHistoryEdits).length > 0) {
+        processingLabel = "Saving assignment details...";
+        try {
+          await submitAssignmentHistoryEdits();
+        } catch (err) {
+          errorMessage =
+            err instanceof Error
+              ? err.message
+              : "Failed to update assignment details";
+          throw err;
+        }
+        assignmentHistoryEdits = {};
+        assignmentHistoryOriginals = {};
+      }
 
       successMessage = "Update Successful!";
       successDetails = "Your file information has been saved successfully.";
