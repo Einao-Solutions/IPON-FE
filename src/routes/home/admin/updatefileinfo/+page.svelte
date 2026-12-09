@@ -13,6 +13,7 @@
   import { loggedInUser, loggedInToken } from "$lib/store";
   import {
     mapDateToString,
+    mapDateToStringNoDate,
     mapTypeToString,
   } from "../../../../routes/home/components/dashboardutils";
   import { mapStatusToString } from "$lib/designutils";
@@ -22,6 +23,15 @@
   import DatePickerCustom from "../../../application/components/DatePickerCustom.svelte";
   import { FileType } from "lucide-svelte";
   import { authFetch } from "$lib/utils/authFetch";
+  import {
+    canEditTrademarkExpiry,
+    getExpiryStatus,
+    getExpiryTargetEntry,
+    getLatestExpiry,
+    hasTrademarkExpiry,
+    toDateInputValue,
+    validateExpiryDate,
+  } from "$lib/utils/trademarkExpiry";
   let fileId = "";
   let availabilitySearchReferenceNumber: string | null = null;
   let isLoading = false;
@@ -190,6 +200,120 @@
   let viewChangeOfNameData: any = {};
   let viewChangeOfAddressData: any = {};
 
+  // Edits to existing Assignment history entries, keyed by applicationHistory id.
+  // Originals are kept so only entries the admin actually changed are sent.
+  let assignmentHistoryOriginals: Record<string, any> = {};
+  let assignmentHistoryEdits: Record<string, any> = {};
+
+  const assignmentEditableFields = [
+    "assignorName",
+    "assignorEmail",
+    "assignorPhone",
+    "assignorNationality",
+    "assignorAddress",
+    "assigneeName",
+    "assigneeEmail",
+    "assigneePhone",
+    "assigneeNationality",
+    "assigneeAddress",
+    "dateOfAssignment",
+  ];
+
+  function trackAssignmentHistoryEdit(histId: string, data: any) {
+    const original = assignmentHistoryOriginals[histId];
+    if (!original) return;
+    const changed =
+      !!data.assignmentDeed ||
+      !!data.authorizationLetter ||
+      assignmentEditableFields.some(
+        (f) => (data[f] ?? "") !== (original[f] ?? "")
+      );
+    if (changed) {
+      assignmentHistoryEdits[histId] = { ...data };
+    } else if (assignmentHistoryEdits[histId]) {
+      delete assignmentHistoryEdits[histId];
+    }
+  }
+
+  $: if (
+    selectedRecordal?.applicationType === FormApplicationTypes.Assignment &&
+    selectedRecordal.hist?.id
+  ) {
+    trackAssignmentHistoryEdit(selectedRecordal.hist.id, viewAssignmentData);
+  }
+
+  function buildUpdateAssignmentHistoryBody(histId: string, data: any) {
+    const original = assignmentHistoryOriginals[histId] ?? {};
+    // Backend leaves null fields unchanged; send edited values as-is and
+    // only fall back to null for untouched, empty fields.
+    const val = (f: string) => {
+      const v = data[f] ?? "";
+      if (v !== (original[f] ?? "")) return v;
+      return v === "" ? null : v;
+    };
+    let dateOfAssignment: string | null = null;
+    if (data.dateOfAssignment) {
+      const d = new Date(data.dateOfAssignment);
+      dateOfAssignment = isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    return {
+      fileNumber: filing.fileId,
+      applicationId: histId,
+      assignorName: val("assignorName"),
+      assignorEmail: val("assignorEmail"),
+      assignorPhone: val("assignorPhone"),
+      assignorNationality: val("assignorNationality"),
+      assignorAddress: val("assignorAddress"),
+      assignorCountry: val("assignorNationality"),
+      assigneeName: val("assigneeName"),
+      assigneeEmail: val("assigneeEmail"),
+      assigneePhone: val("assigneePhone"),
+      assigneeNationality: val("assigneeNationality"),
+      assigneeAddress: val("assigneeAddress"),
+      assigneeCountry: val("assigneeNationality"),
+      dateOfAssignment,
+    };
+  }
+
+  // Sent as multipart so the deed / authorization letter can be replaced too.
+  // Null fields are omitted, which the backend treats as "leave unchanged".
+  async function postAssignmentHistoryUpdate(histId: string, data: any) {
+    const body = buildUpdateAssignmentHistoryBody(histId, data);
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(body)) {
+      if (value !== null && value !== undefined) formData.append(key, value);
+    }
+    if (data.assignmentDeed instanceof File) {
+      formData.append("assignmentDeed", data.assignmentDeed);
+    }
+    if (data.authorizationLetter instanceof File) {
+      formData.append("authorizationLetter", data.authorizationLetter);
+    }
+
+    const res = await authFetch(`${baseURL}/api/files/UpdateAssignmentHistory`, {
+      method: "POST",
+      body: formData,
+    });
+    let result: any = null;
+    try {
+      result = await res.json();
+    } catch {
+      result = null;
+    }
+    if (!res.ok || result?.success !== true) {
+      throw new Error(
+        result?.message || `Failed to update assignment details (${res.status})`
+      );
+    }
+    return result;
+  }
+
+  async function submitAssignmentHistoryEdits() {
+    for (const [histId, data] of Object.entries(assignmentHistoryEdits)) {
+      await postAssignmentHistoryUpdate(histId, data);
+    }
+  }
+
   const safePick = (obj: any, ...paths: string[]) => {
     for (const p of paths) {
       if (!obj) continue;
@@ -241,6 +365,15 @@
       assignmentDeed: null,
       authorizationLetter: null,
     };
+    if (hist?.applicationType === FormApplicationTypes.Assignment && hist.id) {
+      if (!assignmentHistoryOriginals[hist.id]) {
+        assignmentHistoryOriginals[hist.id] = { ...viewAssignmentData };
+      }
+      // Reopening an entry keeps the admin's unsaved edits
+      if (assignmentHistoryEdits[hist.id]) {
+        viewAssignmentData = { ...assignmentHistoryEdits[hist.id] };
+      }
+    }
     // Registered User (type 7)
     viewRegisteredUserData = {
       name: safePick(hist, "newValue.name", "newValue.registeredName", "name") || "",
@@ -611,6 +744,9 @@
     filing = null;
     availabilitySearchReferenceNumber = null;
     notFoundMessage = "";
+    selectedRecordal = null;
+    assignmentHistoryOriginals = {};
+    assignmentHistoryEdits = {};
 
     try {
       if (/^AVS-/i.test(searchValue)) {
@@ -660,18 +796,40 @@
   let draft: any = {};
   let originalDraft: any = {};
 
+  $: canEditExpiry = canEditTrademarkExpiry($loggedInUser?.userRoles);
+  $: showExpiryColumn =
+    !availabilitySearchReferenceNumber && filing?.type === FileTypes.Trademark;
+  $: latestExpiry = showExpiryColumn
+    ? getLatestExpiry(filing?.applicationHistory)
+    : null;
+  $: latestExpiryStatus = latestExpiry ? getExpiryStatus(latestExpiry) : null;
+  $: expiryTarget = showExpiryColumn
+    ? getExpiryTargetEntry(filing?.type, filing?.applicationHistory)
+    : null;
+  let bannerEditMode = false;
+  $: rowEditingId = bannerEditMode ? null : editingId;
+
+  const startBannerExpiryEdit = () => {
+    if (!expiryTarget) return;
+    startEdit(expiryTarget);
+    bannerEditMode = true;
+  };
+
   const startEdit = (hist: any) => {
+    bannerEditMode = false;
     editingId = hist.id;
     draft = {
       ...hist,
       ...(availabilitySearchReferenceNumber && hist.applicationDate
         ? { applicationDate: String(hist.applicationDate).slice(0, 10) }
         : {}),
+      expiryDate: toDateInputValue(hist.expiryDate),
     };
     originalDraft = { ...hist };
   };
 
   const cancelEdit = () => {
+    bannerEditMode = false;
     editingId = null;
     draft = {};
     originalDraft = {};
@@ -722,6 +880,37 @@
         paymentId: draft.paymentId ?? null,
         certificatePaymentId: draft.certificatePaymentId ?? null,
       };
+      const expiryChanged =
+        showExpiryColumn &&
+        hasTrademarkExpiry(filing.type, draft) &&
+        draft.expiryDate !== toDateInputValue(originalDraft.expiryDate);
+      if (expiryChanged) {
+        if (!canEditExpiry) {
+          toast.error("Only Tech or Super Admin can change the expiry date", {
+            position: "top-right",
+          });
+          return;
+        }
+        const expiryError = validateExpiryDate(
+          draft.expiryDate,
+          draft.applicationDate
+        );
+        if (expiryError) {
+          toast.error(expiryError, { position: "top-right" });
+          return;
+        }
+        const previous = originalDraft.expiryDate
+          ? mapDateToStringNoDate(originalDraft.expiryDate)
+          : "not set";
+        if (
+          !confirm(
+            `Change the expiry date for file ${filing.fileId} from ${previous} to ${mapDateToStringNoDate(draft.expiryDate)}?`
+          )
+        ) {
+          return;
+        }
+        body.expiryDate = new Date(draft.expiryDate).toISOString();
+      }
     }
     try {
       const res = await authFetch(`${baseURL}/api/admin/ApplicationHistory`, {
@@ -763,7 +952,9 @@
         }
         const message =
           res.status === 401 || res.status === 403
-            ? "Super Admin access required"
+            ? isAvailabilitySearch
+              ? "Super Admin access required"
+              : "Tech or Super Admin access required"
             : res.status === 404 && isAvailabilitySearch
               ? "Availability Search record not found"
               : responseMessage ||
@@ -1402,9 +1593,82 @@
   };
 
   // Submit from the opened recordal view (uses view* data)
+  const saveAssignmentHistoryFromView = async (histId: string) => {
+    if (!filing?.fileId) {
+      toast.error("File ID is missing", { position: "top-right" });
+      return;
+    }
+    const data = { ...viewAssignmentData };
+    try {
+      isSubmitting = true;
+      submissionState = "loading";
+      processingLabel = "Saving assignment details...";
+      errorMessage = "";
+
+      const result = await postAssignmentHistoryUpdate(histId, data);
+      // Reflect the saved values locally so reopening the entry shows them
+      const assignment = {
+        assignorName: data.assignorName,
+        assignorEmail: data.assignorEmail,
+        assignorPhone: data.assignorPhone,
+        assignorNationality: data.assignorNationality,
+        assignorAddress: data.assignorAddress,
+        assignorCountry: data.assignorNationality,
+        assigneeName: data.assigneeName,
+        assigneeEmail: data.assigneeEmail,
+        assigneePhone: data.assigneePhone,
+        assigneeNationality: data.assigneeNationality,
+        assigneeAddress: data.assigneeAddress,
+        assigneeCountry: data.assigneeNationality,
+        ...(result?.assignmentDeedUrl
+          ? { assignmentDeedUrl: result.assignmentDeedUrl, deedOfAgreementUrl: result.assignmentDeedUrl }
+          : {}),
+        ...(result?.authorizationLetterUrl
+          ? { authorizationLetterUrl: result.authorizationLetterUrl }
+          : {}),
+      };
+      filing.applicationHistory = filing.applicationHistory.map((h: any) =>
+        h.id === histId
+          ? { ...h, assignment: { ...(h.assignment ?? {}), ...assignment } }
+          : h
+      );
+      delete assignmentHistoryEdits[histId];
+      delete assignmentHistoryOriginals[histId];
+
+      successMessage = "Assignment Updated Successfully! ✅";
+      successDetails = `Assignor: ${data.assignorName || "—"} (${data.assignorNationality || "—"})\nAssignee: ${data.assigneeName || "—"} (${data.assigneeNationality || "—"})`;
+      submissionState = "success";
+      setTimeout(() => {
+        isSubmitting = false;
+        showSuccessModal = true;
+        submissionState = "idle";
+      }, 900);
+      setTimeout(() => {
+        showSuccessModal = false;
+        if (selectedRecordal) closeRecordalView();
+      }, 4000);
+    } catch (err) {
+      console.error("Failed to update assignment history:", err);
+      errorMessage =
+        err instanceof Error ? err.message : "Failed to update assignment details";
+      isSubmitting = false;
+      submissionState = "idle";
+      showFailureModal = true;
+      toast.error("Failed to update assignment details", { position: "top-right" });
+    }
+  };
+
+  // Submit from the opened recordal view (uses view* data)
   const submitRecordalFromView = async () => {
     if (!selectedRecordal) return;
     const t = selectedRecordal.applicationType;
+
+    // Existing Assignment entry: save the edits onto that entry instead of
+    // creating a new application.
+    if (t === FormApplicationTypes.Assignment && selectedRecordal.hist?.id) {
+      await saveAssignmentHistoryFromView(selectedRecordal.hist.id);
+      return;
+    }
     
     // Build a lightweight app object similar to newApp
     const appObj: any = {
@@ -1443,6 +1707,7 @@
       submissionState = "loading";
       processingLabel = "Saving file update...";
       isLoading = true;
+      errorMessage = "";
       filing.updatedBy = userName;
 
       // Prepare the payload with the new attachment structure
@@ -1464,6 +1729,23 @@
       });
 
       if (!res.ok) throw new Error("Update failed");
+
+      // Runs after the whole-file update so its stale history copy can't
+      // overwrite the edited assignment details.
+      if (Object.keys(assignmentHistoryEdits).length > 0) {
+        processingLabel = "Saving assignment details...";
+        try {
+          await submitAssignmentHistoryEdits();
+        } catch (err) {
+          errorMessage =
+            err instanceof Error
+              ? err.message
+              : "Failed to update assignment details";
+          throw err;
+        }
+        assignmentHistoryEdits = {};
+        assignmentHistoryOriginals = {};
+      }
 
       successMessage = "Update Successful!";
       successDetails = "Your file information has been saved successfully.";
@@ -1534,6 +1816,66 @@
 
   {#if showForm && filing}
     <div in:fade class="space-y-8">
+      {#if showExpiryColumn}
+        <div
+          class="flex flex-wrap items-center gap-2 rounded-md border px-4 py-3 text-sm {latestExpiryStatus === 'expired'
+            ? 'border-red-200 bg-red-50 text-red-700'
+            : latestExpiryStatus === 'expiring'
+              ? 'border-amber-200 bg-amber-50 text-amber-700'
+              : latestExpiryStatus === 'active'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-slate-50 text-slate-600'}"
+        >
+          <span class="font-semibold">Trademark expiry:</span>
+          {#if bannerEditMode && editingId === expiryTarget?.id}
+            <input
+              type="date"
+              class="border border-slate-300 rounded px-2 py-1 text-sm text-slate-800 bg-white"
+              bind:value={draft.expiryDate}
+            />
+            <button
+              class="bg-emerald-600 text-white px-3 py-1 rounded-md text-sm hover:bg-emerald-700"
+              on:click={saveEdit}
+            >
+              Save
+            </button>
+            <button
+              class="border border-slate-300 bg-white text-slate-700 px-3 py-1 rounded-md text-sm hover:bg-slate-50"
+              on:click={cancelEdit}
+            >
+              Cancel
+            </button>
+          {:else}
+            {#if latestExpiry}
+              <span>{mapDateToStringNoDate(latestExpiry.toISOString())}</span>
+              <span class="font-medium">
+                ({latestExpiryStatus === "expired"
+                  ? "Expired"
+                  : latestExpiryStatus === "expiring"
+                    ? "Expiring soon"
+                    : "Active"})
+              </span>
+            {:else}
+              <span>No expiry date recorded</span>
+            {/if}
+            {#if canEditExpiry}
+              {#if expiryTarget}
+                <button
+                  class="ml-auto inline-flex items-center gap-1 bg-white border border-slate-300 text-slate-700 px-3 py-1 rounded-md text-sm hover:bg-slate-50"
+                  on:click={startBannerExpiryEdit}
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536M4 20h4.586a1 1 0 00.707-.293l9.414-9.414a2 2 0 000-2.828l-3.586-3.586a2 2 0 00-2.828 0L4.707 13.293A1 1 0 004 14v4z"></path></svg>
+                  Edit expiry date
+                </button>
+              {:else}
+                <span class="text-xs text-slate-500">
+                  Add a New Application or License Renewal entry in Application History to set an expiry date.
+                </span>
+              {/if}
+            {/if}
+          {/if}
+        </div>
+      {/if}
       <!-- PATENT FILES (fileType = 0) -->
       {#if filing.type === FileTypes.Patent}
         <!-- Patent Information Section -->
@@ -2648,6 +2990,11 @@
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Certificate Payment ID</th
                 >
+                {#if showExpiryColumn}
+                  <th class="px-4 py-2 text-left text-sm font-semibold"
+                    >Expiry Date</th
+                  >
+                {/if}
                 <th class="px-4 py-2 text-left text-sm font-semibold"
                   >Actions</th
                 >
@@ -2660,7 +3007,7 @@
                   <td class="px-4 py-3 text-sm">{index + 1}</td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="date"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2672,7 +3019,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <select
                         class="border rounded px-2 py-1 text-sm w-full"
                         bind:value={draft.currentStatus}
@@ -2689,7 +3036,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="text"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2702,7 +3049,7 @@
                   </td>
 
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <input
                         type="text"
                         class="border rounded px-2 py-1 text-sm w-full"
@@ -2714,8 +3061,36 @@
                     {/if}
                   </td>
 
+                  {#if showExpiryColumn}
+                    <td class="px-4 py-3 text-sm">
+                      {#if hasTrademarkExpiry(filing.type, hist)}
+                        {#if rowEditingId === hist.id && canEditExpiry}
+                          <input
+                            type="date"
+                            class="border rounded px-2 py-1 text-sm w-full"
+                            bind:value={draft.expiryDate}
+                          />
+                        {:else if hist.expiryDate}
+                          <span
+                            class={getExpiryStatus(new Date(hist.expiryDate)) === "expired"
+                              ? "text-red-600 font-medium"
+                              : getExpiryStatus(new Date(hist.expiryDate)) === "expiring"
+                                ? "text-amber-600 font-medium"
+                                : ""}
+                          >
+                            {mapDateToStringNoDate(hist.expiryDate)}
+                          </span>
+                        {:else}
+                          -
+                        {/if}
+                      {:else}
+                        -
+                      {/if}
+                    </td>
+                  {/if}
+
                   <td class="px-4 py-3 text-sm">
-                    {#if editingId === hist.id}
+                    {#if rowEditingId === hist.id}
                       <div class="flex items-center gap-2">
                         <button
                           class="inline-flex items-center gap-2 bg-emerald-600 text-white px-3 py-1 rounded-md text-sm hover:bg-emerald-700 transition"

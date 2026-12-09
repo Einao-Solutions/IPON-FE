@@ -1,5 +1,6 @@
 <script lang="ts">
-	import * as Sheet from '$lib/components/ui/sheet';
+	import * as Dialog from '$lib/components/ui/dialog';
+	import { Label } from '$lib/components/ui/label';
 	import { Input } from '$lib/components/ui/input';
 	import MultiselectDropdown from '$lib/components/ui/multiselect-dropdown/MultiselectDropdown.svelte';
 	import { ApplicationStatuses, FilingType, FormApplicationTypes } from '$lib/helpers';
@@ -44,6 +45,12 @@
 		dateStyle: 'long'
 	});
 	let isSearching: boolean = false;
+	function clearFilters() {
+		title = '';
+		priorityNumber = '';
+		startDate = '';
+		endDate = '';
+	}
 	async function searchFiles() {
 		isSearching = true;
 		let otherData: { [key: string]: any } = {}
@@ -67,31 +74,53 @@
 	}
 </script>
 
-<Sheet.Root bind:open onOpenChange={() => onclose()}>
-	<Sheet.Content>
-		<Sheet.Header>
-			<Sheet.Title>Search files</Sheet.Title>
-		</Sheet.Header>
-		<div class="space-y-4 flex flex-col">
-			<Input placeholder="Enter title or file number or applicant name" bind:value={title} />
-			<Input placeholder="Enter priority number" bind:value={priorityNumber} />
-			<div >
-				<p>Application Start date</p>
-				<input type="date" bind:value={startDate} placeholder="Start date" />
+<Dialog.Root bind:open onOpenChange={() => onclose()}>
+	<Dialog.Content class="sm:max-w-lg">
+		<Dialog.Header>
+			<Dialog.Title>Advanced search</Dialog.Title>
+			<Dialog.Description>Narrow the file list using one or more filters.</Dialog.Description>
+		</Dialog.Header>
+		<form class="space-y-4" on:submit|preventDefault={() => searchFiles()}>
+			<div class="space-y-1.5">
+				<Label for="filter-title">Title, file number or applicant</Label>
+				<Input id="filter-title" placeholder="e.g. TM/2024/001" bind:value={title} />
 			</div>
-			<div>
-				<p>Application End date</p>
-				<input type="date" bind:value={endDate} placeholder="End date" />
+			<div class="space-y-1.5">
+				<Label for="filter-priority">Priority number</Label>
+				<Input id="filter-priority" placeholder="Enter priority number" bind:value={priorityNumber} />
 			</div>
-			<Button on:click={() => searchFiles()} class="space-x-4" disabled={isSearching}>
-				<Icon
-					class={isSearching ? '' : 'hidden'}
-					icon="line-md:loading-twotone-loop"
-					width="1.2rem"
-					height="1.2rem"
-				/>
-				<p>Search</p>
-			</Button>
-		</div>
-	</Sheet.Content>
-</Sheet.Root>
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div class="space-y-1.5">
+					<Label for="filter-start">Application start date</Label>
+					<input
+						id="filter-start"
+						type="date"
+						bind:value={startDate}
+						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					/>
+				</div>
+				<div class="space-y-1.5">
+					<Label for="filter-end">Application end date</Label>
+					<input
+						id="filter-end"
+						type="date"
+						bind:value={endDate}
+						class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					/>
+				</div>
+			</div>
+			<Dialog.Footer class="gap-2 sm:gap-0">
+				<Button type="button" variant="ghost" on:click={clearFilters}>Clear</Button>
+				<Button type="submit" class="gap-2 bg-green-700 text-white hover:bg-green-800" disabled={isSearching}>
+					<Icon
+						class={isSearching ? '' : 'hidden'}
+						icon="line-md:loading-twotone-loop"
+						width="1.2rem"
+						height="1.2rem"
+					/>
+					Search
+				</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
