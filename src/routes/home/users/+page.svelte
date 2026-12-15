@@ -4,13 +4,20 @@
   import UsersTable from "./UsersTable.svelte";
   import UsersByRole from "./UsersByRole.svelte";
   import RoleActivity from "./RoleActivity.svelte";
+  import PostRegistrationActivity from "./PostRegistrationActivity.svelte";
   import { baseURL, UserRoles } from "$lib/helpers";
   import { loggedInUser } from "$lib/store";
   import { authFetch } from "$lib/utils/authFetch";
   import { createRoleQuery } from "$lib/utils/roleQuery";
   import { userRolesApi, type RoleOption } from "$lib/utils/userRolesApi";
   import { Toaster } from "$lib/components/ui/sonner";
-  import { Users, ShieldCheck, History, ArrowUpRight } from "lucide-svelte";
+  import {
+    Users,
+    ShieldCheck,
+    History,
+    ArrowUpRight,
+    ClipboardCheck,
+  } from "lucide-svelte";
   import "./users.css";
 
   interface UserRow {
@@ -21,7 +28,7 @@
   }
   const catalogue = createRoleQuery<RoleOption[]>();
   const users = createRoleQuery<{ users: UserRow[]; totalCount: number }>();
-  let activeTab: "users" | "roles" | "activity" = "users";
+  let activeTab: "users" | "roles" | "activity" | "postreg" = "users";
   let mounted = false;
   $: isSuperAdmin =
     $loggedInUser?.userRoles?.includes(UserRoles.SuperAdmin) ?? false;
@@ -78,7 +85,7 @@
         <h1>User Management</h1>
         <p class="users-page-description">
           {isSuperAdmin
-            ? "Manage your user directory, explore roles, and follow every recorded role change."
+            ? "Manage your user directory, explore roles, and follow every recorded role change and post-registration action."
             : "Browse your user directory and view account details."}
         </p>
       </div>
@@ -128,6 +135,19 @@
           aria-hidden="true"
         /></Button
       >
+      <Button
+        variant="ghost"
+        class="users-module-tab"
+        aria-current={activeTab === "postreg" ? "page" : undefined}
+        on:click={() => (activeTab = "postreg")}
+        ><ClipboardCheck size={18} aria-hidden="true" /><span
+          >Post-Registration Activity</span
+        ><ArrowUpRight
+          class="users-tab-arrow"
+          size={16}
+          aria-hidden="true"
+        /></Button
+      >
     </nav>
     {#if $catalogue.loading}
       <p role="status" class="users-loading-note">Loading role catalogue...</p>
@@ -157,6 +177,8 @@
         />
       {/if}
     </div>
+  {:else if isSuperAdmin && activeTab === "postreg"}
+    <PostRegistrationActivity />
   {:else if isSuperAdmin && $catalogue.data}
     {#if activeTab === "roles"}
       <UsersByRole roles={$catalogue.data} />
