@@ -578,7 +578,7 @@
 </script>
 
 <div
-  class="w-64 h-full bg-white shadow-md flex flex-col border-r border-slate-200/60"
+  class="w-56 h-full bg-white shadow-md flex flex-col border-r border-slate-200/60"
 >
   <!-- Menu items -->
   <div class="flex-1 overflow-y-auto pt-6 pb-2">
@@ -593,15 +593,15 @@
                 : handleMenuClick(menu)}
           >
             <div
-              class={`flex items-center justify-between py-2 px-5 ${activeMenu === menu.location ? "bg-green-800 text-white" : "hover:bg-gray-100"}`}
+              class={`flex items-center justify-between py-1.5 px-4 ${activeMenu === menu.location ? "bg-green-800 text-white" : "hover:bg-gray-100"}`}
             >
               <div class="flex items-center space-x-3">
                 <Icon
                   icon={menu.icon}
-                  class={`text-xl ${activeMenu === menu.location ? "text-white" : "text-slate-500"}`}
+                  class={`text-lg ${activeMenu === menu.location ? "text-white" : "text-slate-500"}`}
                 />
                 <span
-                  class={`text-base ${activeMenu === menu.location ? "text-white" : "text-slate-600"}`}
+                  class={`text-sm ${activeMenu === menu.location ? "text-white" : "text-slate-600"}`}
                   >{menu.name ?? menu.location}</span
                 >
               </div>
@@ -650,14 +650,14 @@
             <div class="mt-1 space-y-1">
               {#each menu.submenus as submenu}
                 <button
-                  class="w-full text-left flex items-center space-x-2 py-2 pl-[3.25rem] pr-3 text-base {activeSubmenu ===
+                  class="w-full text-left flex items-center space-x-2 py-1.5 pl-11 pr-3 text-sm {activeSubmenu ===
                   submenu.name
                     ? 'font-medium text-[#287F71] bg-gray-50'
                     : 'text-slate-600 hover:bg-gray-50'}"
                   on:click={() => handleMenuClick(menu, submenu)}
                 >
                   {#if submenu.icon}
-                    <Icon icon={submenu.icon} class="text-lg text-slate-500" />
+                    <Icon icon={submenu.icon} class="text-base text-slate-500" />
                   {/if}
                   <span>{submenu.name}</span>
                 </button>
