@@ -136,7 +136,11 @@ export async function checkUserResponse(
 	);
 }
 
-function pageParams({ search = '', pageIndex, pageSize }: RolePageFilters) {
+export function pageParams({
+	search = '',
+	pageIndex,
+	pageSize,
+}: RolePageFilters) {
 	if (search.length > 200)
 		throw new RoleApiError('Search must be 200 characters or fewer.', 400);
 	if (
@@ -175,8 +179,17 @@ export function roleHistoryParams(
 	if (filters.action && !['Added', 'Removed'].includes(filters.action)) {
 		throw new RoleApiError('Action must be Added or Removed.', 400);
 	}
-	const from = filters.from ? new Date(filters.from) : null;
-	const to = filters.to ? new Date(filters.to) : null;
+	setDateRange(params, filters.from, filters.to);
+	return params;
+}
+
+export function setDateRange(
+	params: URLSearchParams,
+	fromValue?: string,
+	toValue?: string,
+) {
+	const from = fromValue ? new Date(fromValue) : null;
+	const to = toValue ? new Date(toValue) : null;
 	if (
 		(from && Number.isNaN(from.getTime())) ||
 		(to && Number.isNaN(to.getTime()))
@@ -190,10 +203,9 @@ export function roleHistoryParams(
 		);
 	if (from) params.set('from', from.toISOString());
 	if (to) params.set('to', to.toISOString());
-	return params;
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 	const response = await authFetch(`${baseURL}/api/users/${path}`, { signal });
 	await checkUserResponse(response);
 	return response.json();
