@@ -85,7 +85,7 @@
               </span>
             </div>
             <p class="text-sm sm:text-base font-semibold text-white leading-snug">
-              Warm wishes this festive season from IPON
+              Warm wishes this festive season from the Intellectual Property Office Nigeria
             </p>
             <p class="text-xs sm:text-sm text-green-100/90 leading-snug mt-0.5">
               Wishing you joy, peace, and a prosperous New Year ahead.
