@@ -18,8 +18,24 @@
   let isMobileSidebarOpen = false;
 
   loggedInUser.subscribe((user) => {
-    userName = user?.firstName + " " + user?.lastName;
+    userName = [user?.firstName, user?.lastName].filter(Boolean).join(" ");
   });
+
+  function handleHeaderSearch() {
+    if (!searchTitle) return;
+    const trimmed = searchTitle.trim();
+    if (!trimmed) return;
+    if (trimmed.toUpperCase().startsWith("OPP-")) {
+      const id = trimmed.substring(4).toLowerCase();
+      goto(`/home/other-applications?oppositionId=${encodeURIComponent(id)}`);
+    } else if (/^AVS-/i.test(trimmed)) {
+      goto(
+        `/home/other-applications?tab=availabilitysearch&q=${encodeURIComponent(trimmed.toUpperCase())}`,
+      );
+    } else {
+      goto(`/files?title=${encodeURIComponent(trimmed)}`);
+    }
+  }
 
   function toggleMobileSidebar() {
     isMobileSidebarOpen = !isMobileSidebarOpen;
@@ -93,75 +109,72 @@
 <div class="min-h-screen flex flex-col bg-gradient-to-br from-slate-50 via-white to-slate-100">
   <!-- Modern Header - STICKY, FULL WIDTH (above sidebar) -->
   <header class="sticky top-0 z-40 flex-shrink-0 bg-white border-b border-slate-200/60">
-    <div class="flex items-center justify-between px-4 sm:px-6 py-3 gap-4">
+    <div class="flex flex-wrap md:flex-nowrap items-center justify-between px-3 sm:px-6 py-2.5 sm:py-3 gap-2.5 sm:gap-4">
       <!-- Left: hamburger + coat of arms -->
-      <div class="flex items-center gap-3">
+      <div class="order-1 flex items-center gap-2 sm:gap-3 min-w-0">
         <Button
           variant="ghost"
           size="sm"
-          class="lg:hidden p-2 hover:bg-slate-100 rounded-lg"
+          aria-label="Toggle navigation menu"
+          class="lg:hidden p-2 hover:bg-slate-100 rounded-lg flex-shrink-0"
           on:click={toggleMobileSidebar}
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </Button>
-        <a href="/home/dashboard" class="flex items-center gap-2">
-          <img src="/ministry.png" alt="logo" class="h-10 w-auto" />
+        <a href="/home/dashboard" class="flex items-center gap-2 flex-shrink-0">
+          <img src="/ministry.png" alt="logo" class="h-8 sm:h-10 w-auto object-contain" />
         </a>
       </div>
 
-        <!-- Search Bar with Icon -->
-        <div class="relative flex-1 max-w-md group">
-          <svg 
-            class="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 transition-colors group-focus-within:text-green-500" 
-            fill="none" 
-            stroke="currentColor" 
-            viewBox="0 0 24 24"
+      <!-- Search Bar with Icon (full width 2nd row on mobile, centered inline on md+) -->
+      <form
+        on:submit|preventDefault={handleHeaderSearch}
+        class="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-md relative group"
+      >
+        <svg
+          class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 sm:w-5 sm:h-5 text-slate-400 transition-colors group-focus-within:text-green-500"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <Input
+          placeholder="Search files, applicants, file numbers, OPP-... or AVS-..."
+          bind:value={searchTitle}
+          type="search"
+          aria-label="Search files, applicants, file numbers, OPP or AVS"
+          class="pl-9 sm:pl-10 pr-16 md:pr-4 py-2 sm:py-2.5 w-full text-sm border-slate-200 bg-slate-50/50 focus:bg-white focus:border-green-400 focus:ring-2 focus:ring-green-100 rounded-xl transition-all duration-200"
+        />
+        {#if searchTitle?.trim()}
+          <button
+            type="submit"
+            class="md:hidden absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-green-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-green-700 transition-colors"
           >
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <Input
-            placeholder="Search files, applicants, file numbers, OPP-... or AVS-..."
-            bind:value={searchTitle}
-            type="search"
-            class="pl-10 pr-4 py-2.5 w-full border-slate-200 bg-slate-50/50 focus:bg-white focus:border-green-400 focus:ring-2 focus:ring-green-100 rounded-xl transition-all duration-200"
-            on:keypress={(event) => {
-              if (event.key === "Enter" && searchTitle) {
-                const trimmed = searchTitle.trim();
-                if (trimmed.toUpperCase().startsWith("OPP-")) {
-                  const id = trimmed.substring(4).toLowerCase();
-                  goto(`/home/other-applications?oppositionId=${encodeURIComponent(id)}`);
-                } else if (/^AVS-/i.test(trimmed)) {
-                  goto(
-                    `/home/other-applications?tab=availabilitysearch&q=${encodeURIComponent(trimmed.toUpperCase())}`,
-                  );
-                } else {
-                  goto(`/files?title=${trimmed}`);
-                }
-              }
-            }}
-          />
-        </div>
+            Go
+          </button>
+        {/if}
+      </form>
 
-     
-        <!-- Right cluster: bell + user menu -->
-        <div class="flex items-center gap-1">
-          <!-- Notifications Bell -->
-          <NotificationBell />
+      <!-- Right cluster: bell + user menu -->
+      <div class="order-2 md:order-3 flex items-center gap-1 sm:gap-2 flex-shrink-0">
+        <!-- Notifications Bell -->
+        <NotificationBell />
 
-          <!-- User Menu -->
-          <div class="relative user-menu-container">
+        <!-- User Menu -->
+        <div class="relative user-menu-container">
           <button
             on:click|stopPropagation={toggleUserMenu}
-            class="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-slate-100 transition-all duration-200 group"
+            class="flex items-center gap-1.5 sm:gap-3 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl hover:bg-slate-100 transition-all duration-200 group"
             aria-label="User menu"
           >
-            <span class="hidden md:inline text-sm font-medium text-slate-700 group-hover:text-slate-900">
+            <span class="hidden sm:inline max-w-[140px] lg:max-w-[200px] truncate text-sm font-medium text-slate-700 group-hover:text-slate-900">
               {userName}
             </span>
             <div
-              class="w-10 h-10 rounded-full bg-gradient-to-br from-green-500 to-green-800 flex items-center justify-center text-white font-semibold text-sm shadow-md ring-2 ring-white transition-transform duration-200 group-hover:scale-105"
+              class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-green-500 to-green-800 flex items-center justify-center text-white font-semibold text-xs sm:text-sm shadow-md ring-2 ring-white transition-transform duration-200 group-hover:scale-105 flex-shrink-0"
             >
               {userName
                 ? userName
@@ -172,10 +185,10 @@
                     .toUpperCase()
                 : ""}
             </div>
-            <svg 
-              class="w-4 h-4 text-slate-400 transition-transform duration-200 {showUserMenu ? 'rotate-180' : ''}" 
-              fill="none" 
-              stroke="currentColor" 
+            <svg
+              class="w-4 h-4 text-slate-400 transition-transform duration-200 flex-shrink-0 {showUserMenu ? 'rotate-180' : ''}"
+              fill="none"
+              stroke="currentColor"
               viewBox="0 0 24 24"
             >
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
@@ -184,9 +197,9 @@
 
           <!-- Dropdown Menu -->
           {#if showUserMenu}
-            <div class="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+            <div class="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
               <div class="px-4 py-3 border-b border-slate-100 bg-slate-50">
-                <p class="text-sm font-semibold text-slate-900">{userName}</p>
+                <p class="text-sm font-semibold text-slate-900 truncate">{userName}</p>
                 <p class="text-xs text-slate-500 mt-0.5">Manage your account</p>
               </div>
               <ul class="py-2">

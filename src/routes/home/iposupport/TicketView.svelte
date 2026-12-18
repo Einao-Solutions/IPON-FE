@@ -1,4 +1,4 @@
-﻿﻿<script lang="ts">
+﻿﻿﻿<script lang="ts">
   import {
     baseURL,
     type TicketInfo,
@@ -45,6 +45,7 @@
   let selectedFile: File | null = null;
   let selectedFileName: string = "";
   let isUploading: boolean = false;
+  let showMobileDetails: boolean = false;
   let showEscalateDialog: boolean = false;
   let selectedEscalationTarget: TicketCategory =
     TicketCategory.TechnicalSupport;
@@ -529,19 +530,19 @@
 
 {#if open}
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-sm p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-sm p-0 sm:p-4"
     role="dialog"
     aria-modal="true"
   >
     <div
-      class="w-full max-w-7xl h-[92vh] rounded-2xl shadow-2xl overflow-hidden bg-slate-50 flex flex-col"
+      class="w-full max-w-7xl h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-2xl shadow-2xl overflow-hidden bg-slate-50 flex flex-col"
     >
       <!-- ── Top bar ─────────────────────────────────────────────────── -->
 
       <div
-        class="flex flex-wrap gap-2 items-center justify-between px-3 py-3 bg-white border-b flex-shrink-0"
+        class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-3 py-2.5 sm:py-3 bg-white border-b flex-shrink-0"
       >
-        <div class="flex items-center gap-3 min-w-0">
+        <div class="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             class="flex-shrink-0 rounded-md p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-300 transition-colors"
             aria-label="Close"
@@ -558,13 +559,26 @@
           <p class="text-xs font-mono text-slate-500 flex-shrink-0">
             {dataExt?.ticketNumber ?? "#—"}
           </p>
-          <h2 class="font-semibold text-slate-800 text-sm truncate">
+          <h2 class="font-semibold text-slate-800 text-sm truncate flex-1 min-w-0">
             {data?.title ?? "—"}
           </h2>
+          <button
+            type="button"
+            class="md:hidden flex-shrink-0 inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+            aria-expanded={showMobileDetails}
+            on:click={() => (showMobileDetails = !showMobileDetails)}
+          >
+            <Icon
+              icon={showMobileDetails ? "mdi:chevron-up" : "mdi:information-outline"}
+              width="0.9rem"
+              height="0.9rem"
+            />
+            Details
+          </button>
         </div>
-        <div class="flex items-center gap-2 flex-shrink-0 ml-3">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 flex-shrink-0 sm:ml-3">
           {#if canEscalateToDev}
-            <Button variant="outline" size="sm" disabled={isUploading || isEscalating || isEscalatingToDev} on:click={() => (showDevConfirm = true)}>
+            <Button variant="outline" size="sm" class="h-7 sm:h-8 text-xs px-2 sm:px-3" disabled={isUploading || isEscalating || isEscalatingToDev} on:click={() => (showDevConfirm = true)}>
               <Icon icon="mdi:code-braces" width="0.9rem" height="0.9rem" class="mr-1" />
               Escalate to Dev
             </Button>
@@ -574,7 +588,7 @@
               variant="outline"
               size="sm"
               disabled={isUploading || isEscalating || isEscalatingToDev}
-              class="border-red-500 text-red-600 hover:bg-red-50 h-8 text-xs"
+              class="border-red-500 text-red-600 hover:bg-red-50 h-7 sm:h-8 text-xs px-2 sm:px-3"
               on:click={() => (showEscalateDialog = true)}
             >
               <Icon
@@ -594,10 +608,12 @@
       </div>
 
       <!-- ── Two-panel body ──────────────────────────────────────────── -->
-      <div class="flex flex-1 min-h-0 overflow-hidden">
-        <!-- LEFT: meta panel -->
+      <div class="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+        <!-- LEFT: meta panel (collapsible on mobile, fixed sidebar on desktop) -->
         <aside
-          class="w-64 flex-shrink-0 border-r bg-white overflow-y-auto flex flex-col"
+          class="{showMobileDetails
+            ? 'flex w-full max-h-[45vh] border-b'
+            : 'hidden'} md:flex md:w-64 md:max-h-none md:border-b-0 md:border-r flex-shrink-0 bg-white overflow-y-auto flex-col"
         >
           <!-- Creator -->
           <div class="px-4 pt-5 pb-4 border-b">
@@ -806,8 +822,8 @@
         <!-- RIGHT: conversation + composer -->
         <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
           <!-- Message thread -->
-          {#if activityError}<p role="status" class="px-4 py-2 text-xs text-red-700">{activityError}</p>{/if}
-          <div bind:this={messageThread} on:scroll={collectVisibleMessages} class="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
+          {#if activityError}<p role="status" class="px-3 sm:px-4 py-2 text-xs text-red-700">{activityError}</p>{/if}
+          <div bind:this={messageThread} on:scroll={collectVisibleMessages} class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5 space-y-4 sm:space-y-5">
             {#if data?.correspondences && data.correspondences.length > 0}
               {#each messages as message (message.id)}
                 {@const isOwnMessage = ticketMessageIsOwn(message.senderId, $loggedInUser)}
@@ -818,7 +834,7 @@
                   <div class="flex items-center justify-center gap-2 min-w-0">
                     <div class="h-px flex-1 bg-slate-200"></div>
                     <div
-                      class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 border border-red-200 max-w-[75%] min-w-0"
+                      class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 border border-red-200 max-w-[92%] sm:max-w-[75%] min-w-0"
                     >
                       <Icon
                         icon="mdi:arrow-up-circle"
@@ -850,7 +866,7 @@
                     </div>
                     <!-- Bubble -->
                     <div
-                      class="max-w-[78%] min-w-0 flex flex-col {isOwnMessage
+                      class="max-w-[88%] sm:max-w-[78%] min-w-0 flex flex-col {isOwnMessage
                         ? 'items-end'
                         : 'items-start'}"
                     >
@@ -864,7 +880,7 @@
                         <span>{relativeTime(message.dateAdded)}</span>
                       </div>
                       <div
-                        class="px-4 py-3 rounded-2xl text-sm leading-relaxed break-words shadow-sm min-w-0
+                        class="px-3 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-sm leading-relaxed break-words shadow-sm min-w-0
 {isOwnMessage
                           ? 'bg-green-700 text-white rounded-br-sm'
                           : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'}"
@@ -910,22 +926,22 @@
           <!-- Composer -->
           <div class="border-t bg-white flex-shrink-0">
             {#if canReply}
-              <div class="p-3 space-y-2">
+              <div class="p-2.5 sm:p-3 space-y-2">
                 {#if data.status === TicketStates.resolved}
                   <p class="text-xs text-emerald-800">Resolved. This ticket closes automatically 24 hours after resolution unless the creator replies.</p>
                 {/if}
                 <Textarea
                   disabled={isUploading}
-                  class="min-h-16 max-h-40 resize-none text-sm"
+                  class="min-h-14 sm:min-h-16 max-h-32 sm:max-h-40 resize-none text-sm"
                   placeholder="Type your reply…"
                   bind:value={newText}
                 />
 
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <!-- Attachment pill / upload -->
                   {#if selectedFileName}
                     <div
-                      class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-100 border border-green-300 text-xs text-green-800 min-w-0 max-w-[180px]"
+                      class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-green-100 border border-green-300 text-xs text-green-800 min-w-0 max-w-[150px] sm:max-w-[200px]"
                     >
                       <Icon
                         icon="mdi:paperclip"
