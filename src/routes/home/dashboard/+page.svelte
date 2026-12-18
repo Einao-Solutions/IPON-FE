@@ -34,6 +34,7 @@
   import AvailabilitySearchModal from "../../home/components/AvailabilitySearchModal.svelte";
   import UserDashboard from "../components/UserDashboard.svelte";
   import IPServiceView from "../components/IPServiceView.svelte";
+  import SeasonsGreetings from "../components/SeasonsGreetings.svelte";
   import { Description } from "formsnap";
   import AppStatusTag from "$lib/components/ui/ApplicationStatusTag/AppStatusTag.svelte";
   import { Result } from "postcss";
@@ -1848,6 +1849,11 @@
     class="reveal-fade bg-gradient-to-br from-slate-50 via-white to-slate-100 min-h-full rounded-xl p-6 shadow-xl border border-slate-200/60"
   >
     <div class="max-w-7xl mx-auto flex flex-col">
+      <!-- Season's Greetings Banner -->
+      <div class="reveal-rise mb-5 flex-shrink-0">
+        <SeasonsGreetings variant="banner" />
+      </div>
+
       <!-- Header Section -->
       <div class="reveal-rise mb-5 flex-shrink-0">
         <div class="flex items-center space-x-3 mb-1">
@@ -2114,6 +2120,9 @@
 	- UserDashboard: Already rendered above for regular users, agents, tech, and superadmin
 -->
 {#if !isLoading && isStaff}
+  <div class="px-4 pt-4 pb-2">
+    <SeasonsGreetings variant="banner" />
+  </div>
   <!-- 
 		Render StaffDashboard for staff roles:
 		- Will show role-specific sections based on user's actual roles
