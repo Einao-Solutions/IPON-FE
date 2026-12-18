@@ -360,6 +360,13 @@
 		return $ipoTicketsSummary?.[Number(rowId)];
 	}
 
+	function toggleRowSelection(rowId: string) {
+		$_selectedDataIds = {
+			...($_selectedDataIds ?? {}),
+			[rowId]: !$_selectedDataIds?.[rowId]
+		};
+	}
+
 	function currentViewKey(): string {
 		return JSON.stringify([activeTabId, activeQueueMode, activeStatusFilter, activeCategoryPillFilter, searchingStaffTickets, $loggedInUser?.creatorId]);
 	}
@@ -911,35 +918,34 @@
   </AlertDialog.Content>
 </AlertDialog.Root>
 
-<div class="p-4">
-	<div class="mb-3 flex flex-wrap items-center gap-2" aria-live="polite">
-		<span
-			class="inline-flex min-h-7 items-center gap-2 rounded px-2 py-1 text-xs font-medium {unreadTicketCount > 0 ? 'bg-red-50 text-red-800' : 'text-slate-500'}"
-			title="Unread replies on In Progress tickets in this queue"
-		>
-			<Icon icon="mdi:email-outline" width="1rem" height="1rem" aria-hidden="true" />
-			{#if unreadTicketCount > 0}
-				In Progress &middot; Unread replies
-				<span class="inline-flex h-5 min-w-5 items-center justify-center rounded bg-red-100 px-1.5 text-[10px] font-semibold tabular-nums">{unreadTicketCount}</span>
-			{:else}
-				No unread In Progress replies
-			{/if}
-		</span>
-		{#if refreshError}<span class="text-xs text-red-700" role="status">{refreshError}</span>{/if}
-	</div>
-  <!-- Header -->
-  <div class="mb-4 flex items-center justify-end">
-    <div class="flex gap-2">
-      <!-- Filter button temporarily removed -->
-      <!--
+<div class="p-3 sm:p-4">
+	<div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+		<div class="flex flex-wrap items-center gap-2" aria-live="polite">
+			<span
+				class="inline-flex min-h-7 items-center gap-2 rounded px-2 py-1 text-xs font-medium {unreadTicketCount > 0 ? 'bg-red-50 text-red-800' : 'text-slate-500'}"
+				title="Unread replies on In Progress tickets in this queue"
+			>
+				<Icon icon="mdi:email-outline" width="1rem" height="1rem" aria-hidden="true" />
+				{#if unreadTicketCount > 0}
+					In Progress &middot; Unread replies
+					<span class="inline-flex h-5 min-w-5 items-center justify-center rounded bg-red-100 px-1.5 text-[10px] font-semibold tabular-nums">{unreadTicketCount}</span>
+				{:else}
+					No unread In Progress replies
+				{/if}
+			</span>
+			{#if refreshError}<span class="text-xs text-red-700" role="status">{refreshError}</span>{/if}
+		</div>
+		<div class="flex gap-2">
+			<!-- Filter button temporarily removed -->
+			<!--
 			<Button variant="outline" on:click={showFilterSheet}>
 				<Icon icon="mdi:filter-outline" width="1rem" height="1rem" class="mr-1" />
 				Filter
 			</Button>
 			-->
-      <Button on:click={createNewTicket}>+ Create new Ticket</Button>
-    </div>
-  </div>
+			<Button class="w-full sm:w-auto" on:click={createNewTicket}>+ Create new Ticket</Button>
+		</div>
+	</div>
 
   <!-- Lazy-loaded panels -->
   {#if showTicketMessages && ticketViewComp}
@@ -954,11 +960,11 @@
 
   <!-- Tabs (staff only) -->
   {#if tabs.length > 0}
-    <nav class="flex gap-1 border-b mb-4">
+    <nav class="flex gap-1 border-b mb-4 overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0">
       {#each tabs as tab}
         <button
           type="button"
-          class="px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors
+          class="whitespace-nowrap flex-shrink-0 px-3 sm:px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors
 						{activeTabId === tab.id
             ? 'border-green-700 text-green-700'
             : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'}"
@@ -971,7 +977,7 @@
   {/if}
 
   <!-- Status filter pills -->
-  <div class="flex flex-wrap gap-2 mb-4">
+  <div class="flex flex-wrap gap-1.5 sm:gap-2 mb-4">
     <!-- Total -->
     <button
       type="button"
@@ -1068,7 +1074,7 @@
     </button>
 
     {#if showTechSpecialQueues}
-      <span class="h-6 border-l border-slate-300 mx-1"></span>
+      <span class="hidden sm:inline-block h-6 border-l border-slate-300 mx-1"></span>
       <button
         type="button"
         on:click={() =>
@@ -1110,7 +1116,7 @@
         </span>
       </button>
     {:else if isTrademarkSupport() || isPatentDesignSupport()}
-      <span class="h-6 border-l border-slate-300 mx-1"></span>
+      <span class="hidden sm:inline-block h-6 border-l border-slate-300 mx-1"></span>
       <button
         type="button"
         on:click={() =>
@@ -1160,12 +1166,13 @@
         />
       </div>
       <div class="flex gap-2">
-        <Button type="submit" size="sm">Search</Button>
+        <Button type="submit" size="sm" class="flex-1 sm:flex-none">Search</Button>
         {#if $ticketSearchFilter}
           <Button
             type="button"
             variant="outline"
             size="sm"
+            class="flex-1 sm:flex-none"
             on:click={clearSearch}>Clear</Button
           >
         {/if}
@@ -1189,7 +1196,7 @@
         </span>
       {/if}
 
-      <div class="ml-auto flex gap-2 items-center">
+      <div class="w-full sm:w-auto sm:ml-auto flex gap-2 items-center justify-end flex-wrap">
         <!-- Rows per page -->
         <DropdownMenu.Root bind:open={showResultLengthList}>
           <DropdownMenu.Trigger asChild let:builder>
@@ -1223,35 +1230,114 @@
           </DropdownMenu.Root>
         {/if}
 
-        <!-- Column visibility -->
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild let:builder>
-            <Button variant="outline" size="sm" builders={[builder]}>
-              Columns <ChevronDown class="ml-2 h-4 w-4" />
-            </Button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content>
-            {#if _flatColumns}
-              {#each _flatColumns as col}
-                {#if hidableCols.includes(col.id)}
-                  <DropdownMenu.CheckboxItem
-                    bind:checked={hideForId[col.id]}
-                    onCheckedChange={(v) => {
-                      hideForId[col.id] = v === true;
-                    }}
-                  >
-                    {col.header}
-                  </DropdownMenu.CheckboxItem>
-                {/if}
-              {/each}
-            {/if}
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <!-- Column visibility (desktop table only) -->
+        <div class="hidden md:block">
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger asChild let:builder>
+              <Button variant="outline" size="sm" builders={[builder]}>
+                Columns <ChevronDown class="ml-2 h-4 w-4" />
+              </Button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              {#if _flatColumns}
+                {#each _flatColumns as col}
+                  {#if hidableCols.includes(col.id)}
+                    <DropdownMenu.CheckboxItem
+                      bind:checked={hideForId[col.id]}
+                      onCheckedChange={(v) => {
+                        hideForId[col.id] = v === true;
+                      }}
+                    >
+                      {col.header}
+                    </DropdownMenu.CheckboxItem>
+                  {/if}
+                {/each}
+              {/if}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
       </div>
     </div>
 
-    <!-- Table -->
-    <div class="rounded-md border">
+    <!-- Mobile Card List -->
+    <div class="md:hidden space-y-3">
+      {#if !$ipoTicketsSummary || $ipoTicketsSummary.length === 0}
+        <div class="rounded-lg border bg-white py-12 px-4 text-center text-muted-foreground text-sm">
+          No tickets found.
+        </div>
+      {:else if tablePageRows}
+        {#each $tablePageRows as row (row.id)}
+          {@const ticket = ticketFor(row.id)}
+          {@const isSelected = !!$_selectedDataIds?.[row.id]}
+          <div
+            class="rounded-xl border bg-white p-3.5 shadow-sm transition-colors {isSelected
+              ? 'border-green-600 bg-green-50/30'
+              : 'border-slate-200'}"
+          >
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={isSelected}
+                  on:change={() => toggleRowSelection(row.id)}
+                  aria-label={`Select ticket ${ticket?.ticketNumber ?? row.id}`}
+                  class="h-4 w-4 rounded border-slate-300 accent-green-700 flex-shrink-0"
+                />
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-mono font-semibold text-slate-600">
+                      {ticket?.ticketNumber ?? '—'}
+                    </span>
+                    {#if ticketHasUnreadActivity(ticket)}
+                      <span class="inline-flex items-center gap-1 rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800">
+                        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-red-600" aria-hidden="true"></span>
+                        New reply{ticket?.unreadCount ? ` (${ticket?.unreadCount})` : ''}
+                      </span>
+                    {/if}
+                  </div>
+                </div>
+              </div>
+              <div class="flex-shrink-0">
+                <TicketTag state={ticket?.status ?? 2} />
+              </div>
+            </div>
+
+            <h3 class="text-sm font-semibold text-slate-900 line-clamp-2 mb-2">
+              {ticket?.title ?? '—'}
+            </h3>
+
+            <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-slate-600 mb-3">
+              {#if !isAdmin && creatorNameFor(row.id)}
+                <div class="truncate">
+                  <span class="text-slate-400">Creator:</span> {creatorNameFor(row.id)}
+                </div>
+              {/if}
+              <div class="truncate">
+                <span class="text-slate-400">Category:</span> {categoryFor(row.id)}
+              </div>
+              <div class="truncate">
+                <span class="text-slate-400">Type:</span> {ticketTypeFor(row.id)}
+              </div>
+              {#if ticket?.fileNumber}
+                <div class="truncate">
+                  <span class="text-slate-400">File:</span> {ticket.fileNumber}
+                </div>
+              {/if}
+              <div class="col-span-2 text-slate-500">
+                <span class="text-slate-400">Last Activity:</span> {ticket?.lastInteraction ? mapDateToString(ticket.lastInteraction) : '—'}
+              </div>
+            </div>
+
+            <Button size="sm" class="w-full" on:click={() => showTicket(row.id)}>
+              View Ticket
+            </Button>
+          </div>
+        {/each}
+      {/if}
+    </div>
+
+    <!-- Desktop Table -->
+    <div class="hidden md:block rounded-md border overflow-x-auto">
       <Table.Root {...spreadAttrs($_tableAttrs)}>
         <Table.Header>
           {#if tableHeaderRows}
@@ -1342,7 +1428,7 @@
     </div>
 
     <!-- Pagination -->
-    <div class="flex items-center justify-end space-x-4 py-4">
+    <div class="flex items-center justify-center sm:justify-end py-4 overflow-x-auto">
       <Pagination.Root
         count={$filteredTableRows.length}
         perPage={selectedResultList}

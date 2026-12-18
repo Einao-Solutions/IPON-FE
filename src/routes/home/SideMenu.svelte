@@ -24,6 +24,7 @@
     supportSidebarIncludesUnread,
     supportSidebarTicketCount,
   } from "./iposupport/supportutils";
+  import SeasonsGreetings from "./components/SeasonsGreetings.svelte";
 
   let notifications = writable<NotificationsType | null>(null);
   let notificationsLoading = false;
@@ -715,6 +716,11 @@
       </div>
     </div>
   {/if}
+
+  <!-- Season's Greetings sidebar card -->
+  <div class="px-3 pb-3">
+    <SeasonsGreetings variant="sidebar" dismissible={false} />
+  </div>
 
   <!-- Footer logo -->
   <div class="p-4 border-t border-slate-200/60 flex justify-center bg-white">

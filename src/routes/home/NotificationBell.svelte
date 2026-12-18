@@ -91,7 +91,7 @@
   <button
     type="button"
     on:click|stopPropagation={toggle}
-    class="relative flex items-center justify-center w-10 h-10 rounded-xl hover:bg-slate-100 transition-colors"
+    class="relative flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-slate-100 transition-colors"
     aria-label="Notifications"
   >
     <svg class="w-5 h-5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -113,7 +113,7 @@
 
   {#if open}
     <div
-      class="absolute right-0 mt-2 w-[22rem] max-w-[95vw] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200"
+      class="fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[22rem] max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200"
     >
       <div class="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
         <div>
@@ -133,7 +133,7 @@
         {/if}
       </div>
 
-      <div class="max-h-96 overflow-y-auto">
+      <div class="max-h-[70dvh] sm:max-h-96 overflow-y-auto">
         {#if $notificationsLoading && recent.length === 0}
           <div class="px-4 py-8 text-center text-sm text-slate-500">Loading...</div>
         {:else if recent.length === 0}
